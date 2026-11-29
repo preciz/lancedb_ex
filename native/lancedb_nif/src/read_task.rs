@@ -29,6 +29,22 @@ pub(crate) fn spawn<T: Encoder + Send + 'static>(
     deadline: Deadline,
     operation: impl Future<Output = Result<T, Failure>> + Send + 'static,
 ) -> Result<Atom, Failure> {
+    spawn_with(env, reference, deadline, operation, |env, value| {
+        Ok(value.encode(env))
+    })
+}
+
+pub(crate) fn spawn_with<T, E>(
+    env: Env<'_>,
+    reference: Term<'_>,
+    deadline: Deadline,
+    operation: impl Future<Output = Result<T, Failure>> + Send + 'static,
+    encode: E,
+) -> Result<Atom, Failure>
+where
+    T: Send + 'static,
+    E: for<'a> FnOnce(Env<'a>, T) -> Result<Term<'a>, Failure> + Send + 'static,
+{
     // Admit before spawning, so the runtime never accumulates queued readers.
     let permit = Permit::read()?;
     let (cancel, cancelled) = watch::channel(());
@@ -43,7 +59,13 @@ pub(crate) fn spawn<T: Encoder + Send + 'static>(
         drop(permit);
         task.demonitor(None, &monitor);
         drop(task);
-        let _ = reply.send(result);
+        let _ = reply.send_with(|env| {
+            let encoded = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                result.and_then(|value| encode(env, value))
+            }))
+            .unwrap_or_else(|_| Err(Failure::new("execution", "Native reply encoding panicked")));
+            encoded.encode(env)
+        });
     });
     Ok(atoms::ok())
 }

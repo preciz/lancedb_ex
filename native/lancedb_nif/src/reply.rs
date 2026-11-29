@@ -25,6 +25,15 @@ impl Reply {
             (self.reference.load(env), result).encode(env)
         })
     }
+
+    pub(crate) fn send_with<F>(&mut self, encode: F) -> Result<(), rustler::env::SendError>
+    where
+        F: for<'a> FnOnce(Env<'a>) -> Term<'a>,
+    {
+        self.env.send_and_clear(&self.pid, |env| {
+            (self.reference.load(env), encode(env)).encode(env)
+        })
+    }
 }
 
 pub(crate) fn spawn<T: Encoder + Send + 'static>(

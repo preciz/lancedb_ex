@@ -1,9 +1,9 @@
 //! BEAM producer ownership and term conversion for single-commit ingestion.
-use crate::codec::rows_to_record_batch;
 use crate::error::Failure;
 use crate::ingestion::{self, worker::Writer, Options, ProgressTarget};
 use crate::outcome::WriteOutput;
 use crate::resources::{atoms, TableResource};
+use crate::term_codec;
 use arrow_schema::SchemaRef;
 use rustler::{Atom, Env, LocalPid, Monitor, ResourceArc, Term};
 use std::panic::{RefUnwindSafe, UnwindSafe};
@@ -60,14 +60,6 @@ async fn ingest_open_impl(
     let options = Options::parse(&options)?;
     table.ensure_mutable()?;
     let schema = table.table.schema().await.map_err(Failure::from_error)?;
-    let writable = crate::computed::write_schema(schema.clone());
-    if options.is_overwrite() && writable.fields().len() != schema.fields().len() {
-        return Err(Failure::new(
-            "unsupported",
-            "Overwrite would erase computed-column declarations; use append, update, or merge instead",
-        ));
-    }
-    let schema = writable;
     let worker = Writer::spawn_operation(schema.clone(), move |stream, count| async move {
         let _permit = permit;
         let version = ingestion::execute(&table.table, stream, options, progress).await?;
@@ -106,12 +98,9 @@ fn ingest_push(
 ) -> Result<Atom, Failure> {
     writer.check_owner(env)?;
     writer.worker.check_open()?;
-    let batch = rows_to_record_batch(
-        crate::batch::rows_from_terms(records)?,
-        writer.schema.clone(),
-    )?;
+    let batch = term_codec::decode_rows(records, writer.schema.clone())?;
     crate::request::settle(env, reference, async move {
-        writer.worker.push(batch).await?;
+        writer.worker.push_trusted(batch).await?;
         Ok(atoms::ok())
     })
 }
@@ -136,6 +125,33 @@ fn ingest_abort(
     crate::request::settle(env, reference, async move {
         writer.worker.abort().await;
         Ok(atoms::ok())
+    })
+}
+
+#[rustler::nif]
+fn ingest_add_batch(
+    env: Env<'_>,
+    table: ResourceArc<TableResource>,
+    batch: ResourceArc<crate::batch::BatchResource>,
+    options: String,
+    progress: Option<(LocalPid, Term<'_>)>,
+    reference: Term<'_>,
+) -> Result<Atom, Failure> {
+    let progress = progress.map(ProgressTarget::new);
+    crate::request::write(env, reference, move |permit| async move {
+        let _permit = permit;
+        let options = Options::parse(&options)?;
+        table.ensure_mutable()?;
+        let schema = table.table.schema().await.map_err(Failure::from_error)?;
+        let batch = crate::compat::json::mask_unreachable(&batch.batch)?;
+        let batch = lance_arrow::json::convert_json_columns(&batch).map_err(Failure::from_error)?;
+        crate::batch::validation::Validation::prepare(schema)?.validate(&batch)?;
+        let inserted = batch.num_rows();
+        let version = ingestion::execute(&table.table, batch, options, progress).await?;
+        Ok(WriteOutput::Add(ingestion::WriteResult {
+            inserted,
+            version,
+        }))
     })
 }
 

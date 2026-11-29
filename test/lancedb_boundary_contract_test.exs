@@ -133,24 +133,14 @@ defmodule LanceDB.BoundaryContractTest do
     {:ok, table} = Connection.create_table(conn, "inferred", [%{id: 1}, %{id: 2}])
     assert [%{operation: :create_table}] = events()
     assert {:ok, [%{"id" => 1}, %{"id" => 2}]} = Query.all(Query.new(table, order_by: [asc: :id]))
-    trace = events()
-    root = Enum.find(trace, &(&1.operation == :query))
-    assert Enum.all?(trace, &(&1.execution_id == root.execution_id))
-    children = Enum.reject(trace, &(&1.operation == :query))
-    assert Enum.all?(children, &(&1.parent_operation_id == root.operation_id))
-
-    assert Enum.map(children, & &1.operation) == [
-             :stream_open,
-             :stream_next_batch,
-             :stream_next_batch,
-             :stream_close
-           ]
+    assert [%{operation: :query}] = events()
 
     stream = Query.stream(Query.new(empty))
     assert Enum.to_list(stream) == []
     first = events()
     assert Enum.to_list(stream) == []
     second = events()
+    assert Enum.map(first, & &1.operation) == [:stream_open, :stream_next_batch, :stream_close]
     assert length(Enum.uniq_by(first, & &1.execution_id)) == 1
     assert length(Enum.uniq_by(second, & &1.execution_id)) == 1
     refute hd(first).execution_id == hd(second).execution_id

@@ -76,6 +76,28 @@ async fn execute_query(
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
+fn query_all(
+    env: Env<'_>,
+    table: ResourceArc<TableResource>,
+    request: String,
+    reference: Term<'_>,
+) -> Result<Atom, Failure> {
+    let request: QueryRequest = serde_json::from_str(&request).map_err(Failure::from_error)?;
+    let deadline = request.execution.deadline();
+    crate::read_task::spawn_with(
+        env,
+        reference,
+        deadline,
+        async move {
+            let query = request.prepare(&table.table).await?;
+            let stream = query.execute(1024).await?;
+            stream.try_collect::<Vec<RecordBatch>>().await
+        },
+        |env, batches| crate::term_codec::encode_rows(env, &batches),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
 fn query_execute(
     env: Env<'_>,
     table: ResourceArc<TableResource>,
@@ -106,7 +128,6 @@ fn count_rows(
     reference: Term<'_>,
 ) -> Result<Atom, Failure> {
     crate::request::read(env, reference, async move {
-        let filter = filter.map(crate::compat::ngram::filter).transpose()?;
         match table_res.table.count_rows(filter).await {
             Ok(count) => Ok(count),
             Err(e) => {
