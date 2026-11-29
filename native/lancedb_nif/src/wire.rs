@@ -2,17 +2,31 @@
 use crate::{outcome::WriteOutput, resources::TableResource};
 use rustler::{Encoder, Env, ResourceArc, Term};
 
-rustler::atoms! { write, version, refresh, table, execution, invalid_data, not_found, already_exists, conflict, timeout, unsupported, storage, cancelled, busy }
+rustler::atoms! {
+    write,
+    version,
+    table,
+    execution,
+    invalid_data,
+    not_found,
+    already_exists,
+    conflict,
+    timeout,
+    unsupported,
+    storage,
+    cancelled,
+    busy,
+    phase,
+    commit_outcome,
+    processed_rows,
+    validation,
+    waiting,
+    not_started,
+    unknown,
+}
 
 pub(crate) struct Counts<T>(pub T);
 pub(crate) struct Version<T = u64>(pub T);
-pub(crate) struct Refresh(pub crate::computed::RefreshResult);
-
-impl Encoder for Refresh {
-    fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
-        (refresh(), &self.0).encode(env)
-    }
-}
 
 impl<T: Encoder> Encoder for Counts<T> {
     fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
@@ -68,22 +82,23 @@ impl Encoder for Failure {
             _ => execution(),
         };
         let mut details = std::collections::HashMap::new();
-        for (key, value) in [
-            ("phase", self.phase),
-            ("commit_outcome", self.commit_outcome),
-        ] {
-            if let Some(value) = value {
-                details.insert(
-                    rustler::Atom::from_str(env, key).unwrap(),
-                    rustler::Atom::from_str(env, value).unwrap().encode(env),
-                );
-            }
+        if let Some(value) = self.phase {
+            let atom = match value {
+                "validation" => validation(),
+                "waiting" => waiting(),
+                _ => execution(),
+            };
+            details.insert(phase(), atom.encode(env));
+        }
+        if let Some(value) = self.commit_outcome {
+            let atom = match value {
+                "not_started" => not_started(),
+                _ => unknown(),
+            };
+            details.insert(commit_outcome(), atom.encode(env));
         }
         if let Some(rows) = self.processed_rows {
-            details.insert(
-                rustler::Atom::from_str(env, "processed_rows").unwrap(),
-                rows.encode(env),
-            );
+            details.insert(processed_rows(), rows.encode(env));
         }
         WireError {
             kind,

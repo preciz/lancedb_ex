@@ -117,6 +117,10 @@ fn utc_type(data_type: &DataType) -> DataType {
         DataType::LargeList(item) => DataType::LargeList(child(item)),
         DataType::FixedSizeList(item, size) => DataType::FixedSizeList(child(item), *size),
         DataType::Struct(fields) => DataType::Struct(fields.iter().map(child).collect()),
+        DataType::Map(entries, sorted) => DataType::Map(child(entries), *sorted),
+        DataType::Dictionary(key, value) => {
+            DataType::Dictionary(key.clone(), Box::new(utc_type(value)))
+        }
         other => other.clone(),
     }
 }

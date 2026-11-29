@@ -13,6 +13,8 @@ use tokio::sync::{mpsc, watch};
 
 pub(crate) type Outcome<T = WriteResult> = Result<T, Failure>;
 
+const INPUT_BUFFER: usize = 4;
+
 enum Input {
     Batch(RecordBatch),
     Finish,
@@ -57,7 +59,7 @@ impl<T: Clone + Send + Sync + 'static> Writer<T> {
         Fut: Future<Output = Outcome<T>> + Send + 'static,
     {
         let validation = crate::batch::validation::Validation::prepare(schema.clone())?;
-        let (input, receiver) = mpsc::channel(1);
+        let (input, receiver) = mpsc::channel(INPUT_BUFFER);
         let (cancel, cancelled) = watch::channel(false);
         let (complete, terminal) = watch::channel(None);
         let count = Arc::new(AtomicUsize::new(0));
@@ -96,6 +98,16 @@ impl<T: Clone + Send + Sync + 'static> Writer<T> {
         self.check_open()?;
         self.validation.validate(&batch)?;
         let batch = crate::compat::json::mask_unreachable(&batch)?;
+        self.send_batch(batch).await
+    }
+
+    /// Pushes a batch already validated during direct BEAM term decoding.
+    pub(crate) async fn push_trusted(&self, batch: RecordBatch) -> Result<(), Failure> {
+        self.check_open()?;
+        self.send_batch(batch).await
+    }
+
+    async fn send_batch(&self, batch: RecordBatch) -> Result<(), Failure> {
         if self.input.send(Input::Batch(batch)).await.is_err() {
             return Err(self
                 .outcome()

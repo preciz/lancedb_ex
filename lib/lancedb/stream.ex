@@ -28,7 +28,7 @@ defmodule LanceDB.Stream do
   defp items(batch, :batches), do: [batch]
 
   defp items(batch, :rows),
-    do: batch |> LanceDB.Backend.batch_rows() |> unwrap!(:batch_rows) |> LanceDB.Result.rows!()
+    do: batch |> LanceDB.Backend.batch_rows() |> unwrap!(:batch_rows)
 
   defp unwrap!({:ok, value}, _operation), do: value
 

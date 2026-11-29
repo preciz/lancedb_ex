@@ -1,8 +1,12 @@
 //! Schema-directed binary transport: input bytes use a tag; output carries a
 //! separate type tree so user structs can never be mistaken for transport tags.
 use crate::error::Failure;
-use arrow_schema::{DataType, Fields};
-use serde_json::{Map, Value};
+use arrow_schema::DataType;
+#[cfg(test)]
+use arrow_schema::Fields;
+#[cfg(test)]
+use serde_json::Map;
+use serde_json::Value;
 
 pub(crate) fn decode(hex: &str) -> Result<Vec<u8>, Failure> {
     if !hex.len().is_multiple_of(2) {
@@ -41,6 +45,7 @@ pub(crate) fn normalize(value: &mut Value, data_type: &DataType) -> Result<(), F
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn fields(fields: &Fields) -> Map<String, Value> {
     fields
         .iter()
@@ -50,6 +55,7 @@ pub(crate) fn fields(fields: &Fields) -> Map<String, Value> {
         .collect()
 }
 
+#[cfg(test)]
 fn field_descriptor(field: &arrow_schema::Field) -> Option<Value> {
     if crate::json_value::is_json(field) {
         Some("json".into())
@@ -58,6 +64,7 @@ fn field_descriptor(field: &arrow_schema::Field) -> Option<Value> {
     }
 }
 
+#[cfg(test)]
 fn descriptor(data_type: &DataType) -> Option<Value> {
     match data_type {
         DataType::Binary | DataType::LargeBinary | DataType::FixedSizeBinary(_) => {

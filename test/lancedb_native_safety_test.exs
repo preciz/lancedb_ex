@@ -10,14 +10,24 @@ defmodule LanceDB.NativeSafetyTest do
             max_runs: 15
           ) do
       with_database(fn conn ->
-        schema = Schema.new(id: :int64)
+        schema = Schema.new(id: :int64, data: :json)
         assert {:ok, table} = Connection.create_empty_table(conn, "rows", schema)
         assert {:ok, before} = History.version(table)
         value = nested(depth, shape)
 
-        for result <- [Batch.from_rows([%{id: value}], schema), Table.add(table, [%{id: value}])] do
+        for result <- [
+              Batch.from_rows([%{id: 1, data: value}], schema),
+              Table.add(table, [%{id: 1, data: value}])
+            ] do
           assert {:error, %Error{kind: :invalid_data, message: message}} = result
           assert message =~ "maximum depth of 64"
+        end
+
+        for result <- [
+              Batch.from_rows([%{id: value, data: nil}], schema),
+              Table.add(table, [%{id: value, data: nil}])
+            ] do
+          assert {:error, %Error{kind: :invalid_data}} = result
         end
 
         assert {:ok, ^before} = History.version(table)
@@ -29,17 +39,24 @@ defmodule LanceDB.NativeSafetyTest do
   test "ten thousand nested containers return errors in an isolated BEAM", %{path: path} do
     code = """
     {:ok, conn} = LanceDB.connect(#{inspect(path)})
-    schema = LanceDB.Schema.new(id: :int64)
+    schema = LanceDB.Schema.new(id: :int64, data: :json)
     {:ok, table} = LanceDB.Connection.create_empty_table(conn, "rows", schema)
     for shape <- [:list, :map] do
       value = Enum.reduce(1..10_000, 0, fn _, value ->
         if shape == :list, do: [value], else: %{"child" => value}
       end)
-      for result <- [LanceDB.Batch.from_rows([%{id: value}], schema),
-                     LanceDB.Table.add(table, [%{id: value}])] do
+      for result <- [LanceDB.Batch.from_rows([%{id: 1, data: value}], schema),
+                     LanceDB.Table.add(table, [%{id: 1, data: value}])] do
         case result do
           {:error, %LanceDB.Error{kind: :invalid_data, message: message}} ->
             true = String.contains?(message, "maximum depth of 64")
+          unexpected -> raise inspect(unexpected)
+        end
+      end
+      for result <- [LanceDB.Batch.from_rows([%{id: value, data: nil}], schema),
+                     LanceDB.Table.add(table, [%{id: value, data: nil}])] do
+        case result do
+          {:error, %LanceDB.Error{kind: :invalid_data}} -> :ok
           unexpected -> raise inspect(unexpected)
         end
       end

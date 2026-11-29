@@ -68,8 +68,10 @@ fn cancellation_of_full_input_unblocks_a_pending_push_and_prevents_successful_eo
             Err(Failure::from_error(error))
         })
         .unwrap();
-        writer.push(first).await.unwrap();
-        let pending = writer.push(batch(vec![2]));
+        for i in 0..INPUT_BUFFER {
+            writer.push(batch(vec![i as i64])).await.unwrap();
+        }
+        let pending = writer.push(batch(vec![99]));
         tokio::pin!(pending);
         assert!(futures::poll!(&mut pending).is_pending());
         writer.cancel();
@@ -103,7 +105,9 @@ fn cancel_during_finish_does_not_turn_a_full_queue_into_successful_eof() {
             Ok(99)
         })
         .unwrap();
-        writer.push(first).await.unwrap();
+        for i in 0..INPUT_BUFFER {
+            writer.push(batch(vec![i as i64])).await.unwrap();
+        }
         let finish = writer.finish();
         tokio::pin!(finish);
         assert!(futures::poll!(&mut finish).is_pending());

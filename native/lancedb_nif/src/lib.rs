@@ -2,7 +2,9 @@
 mod extended_value;
 mod json_value;
 mod outcome;
+#[cfg(test)]
 mod row_adapter;
+mod term_codec;
 mod wire;
 
 mod analyzer;
@@ -13,9 +15,9 @@ mod branch;
 mod bulk;
 mod cache;
 mod cloning;
+#[cfg(test)]
 mod codec;
 mod compat;
-mod computed;
 mod connection;
 mod creation;
 mod cursor;
@@ -41,7 +43,6 @@ mod ranking;
 mod read_task;
 mod reply;
 mod request;
-mod rerank;
 mod resources;
 mod schema;
 mod search_controls;

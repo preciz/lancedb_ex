@@ -2,7 +2,7 @@ defmodule LanceDB.Creation do
   alias LanceDB.Backend.SchemaCodec
   alias LanceDB.Creation.Options, as: CreationOptions
   @moduledoc false
-  alias LanceDB.{Backend, Error, Ingestion, Options, Records}
+  alias LanceDB.{Backend, Error, Ingestion, Options}
 
   @spec create(LanceDB.Connection.t(), String.t(), [map()] | LanceDB.Source.t(), keyword()) ::
           {:ok, LanceDB.Table.t()} | {:error, Error.reason()}
@@ -26,8 +26,7 @@ defmodule LanceDB.Creation do
   end
 
   defp prepare(%LanceDB.Source{schema: nil, data: rows}) do
-    with {:ok, records} <- Records.prepare(rows, :infer),
-         {:ok, batch} <- Backend.batch_infer(records),
+    with {:ok, batch} <- Backend.batch_infer(rows),
          {:ok, schema} <- batch |> Backend.batch_schema() |> SchemaCodec.decode() do
       {:ok, LanceDB.Source.batches([batch], schema: schema)}
     end
