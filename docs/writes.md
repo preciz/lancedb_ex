@@ -67,8 +67,47 @@ or passing it as a source schema. Fallible batch helpers return
 `to_rows/1` explicitly converts data to string-keyed maps. `to_ipc/1` exports
 one batch as an Arrow IPC stream; `from_ipc/1` materializes every batch in an
 IPC stream binary. `Source.batches/2` consumes compatible batches without
-converting them to Elixir rows. Batches are immutable and shareable between
+converting them to Elixir rows, and a single-batch `Table.add(table, Source.batches([batch]))`
+commits in one native round-trip. Batches are immutable and shareable between
 processes; retaining a batch also retains its Arrow buffers.
+
+### Columnar batches and packed binary vectors
+
+For embedding-heavy workloads or `Nx` / `Explorer` pipelines, avoid building
+per-row Elixir maps or lists of floats by using columnar batches (`Batch.from_columns/2`
+and `Batch.to_columns/2`) and `{:binary, bytes}` native-endian vector buffers:
+
+```elixir
+alias LanceDB.{Batch, Query, Schema, Source, Table}
+
+schema = Schema.new(id: :int64, text: :string, vector: {:vector, 3, :float32})
+
+# Packed native-endian float32 vectors (same layout as Nx.to_binary/1):
+v1 = <<1.0::float-32-native, 0.0::float-32-native, 0.0::float-32-native>>
+v2 = <<0.0::float-32-native, 1.0::float-32-native, 0.0::float-32-native>>
+
+# Pass one contiguous binary for an entire non-null vector column (e.g. a 2D Nx tensor):
+{:ok, batch} =
+  Batch.from_columns(
+    %{id: [1, 2], text: ["first", "second"], vector: {:binary, v1 <> v2}},
+    schema
+  )
+
+{:ok, _} = Table.add(table, Source.batches([batch]))
+
+# Extract columnar maps with packed native-endian vectors (ready for Nx.from_binary/2):
+{:ok, %{"id" => [1, 2], "vector" => [^v1, ^v2]}} =
+  Batch.to_columns(batch, packed_vectors: true)
+
+# Query with a packed native-endian vector:
+{:ok, matches} = Query.search(table, {:binary, v1}, limit: 5)
+```
+
+`{:binary, bytes}` is accepted for vector columns in `Batch.from_rows/2`,
+`Batch.from_columns/2`, `Table.add/3`, and vector/batch/hybrid/Hamming queries.
+The explicit `{:binary, ...}` tag prevents UTF-8 strings from ever being
+misinterpreted as vector bytes. Non-finite IEEE-754 values (`NaN`, `Infinity`)
+and mismatched byte lengths return `{:error, %LanceDB.Error{kind: :invalid_data}}`.
 
 ## Streaming reads and ingestion
 

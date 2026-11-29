@@ -57,8 +57,10 @@ Build batches directly from rows with an explicit schema:
 `Batch.size/1` returns a bare row count; `Batch.schema/1` returns the physical
 Arrow description, including metadata. Convert that description with
 `ArrowSchema.to_schema/1` before using it for creation or as a source schema.
-`Batch.to_columns/2` converts directly into columnar maps (`%{column => [values]}`),
-with optional `packed_vectors: true` for native-endian vector binaries.
+`Batch.to_columns/2` and `Batch.from_columns/2` convert directly to and from
+columnar maps (`%{column => [values]}`), supporting `packed_vectors: true` on
+output and `{:binary, bytes}` (per-row or flat contiguous column) packed
+native-endian vectors on input.
 See [Arrow batches](writes.md#arrow-batches) for IPC and batch ingestion.
 
 `Query.all/1` reads all results immediately. `Query.stream/2` reads results

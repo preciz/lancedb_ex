@@ -17,9 +17,11 @@ published and selected.
   (`ingest_add_batch`), plus skip unnecessary `ingest_abort` after successful
   `ingest_finish` and increase streaming writer channel capacity to 4.
 - Columnar `LanceDB.Batch.to_columns/2` (with optional `packed_vectors: true`
-  emitting native-endian vector binaries) and `{:binary, bytes}` packed
-  native-endian vector input across `Batch.from_rows/2`, `Table.add/3`, and
-  vector/batch/hybrid/Hamming queries.
+  emitting native-endian vector binaries), its companion
+  `LanceDB.Batch.from_columns/2` (supporting per-row or flat contiguous
+  `{:binary, bytes}` vector columns such as 2D `Nx` tensors), and
+  `{:binary, bytes}` packed native-endian vector input across
+  `Batch.from_rows/2`, `Table.add/3`, and vector/batch/hybrid/Hamming queries.
 - Paired throughput benchmark (`benchmarks/throughput.exs`) documenting 10×–106×
   batch codec speedups, 12.8× `Query.all/1` (100 rows) speedup, and 7.8×
   row-write speedup versus `v0.5.1`.
