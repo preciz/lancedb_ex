@@ -9,7 +9,7 @@ Run all commands from the package directory.
 To build from source, set `LANCEDB_BUILD=true` before you get dependencies.
 Mix then includes the Rustler compiler. Install Rust through rustup,
 a C/C++ build toolchain, and `protoc`. `rust-toolchain.toml` pins Rust and Cargo
-to 1.99.0; CI and native artifact builds install the same version.
+to 1.100.1; CI and native artifact builds install the same version.
 Rustler and RustlerPrecompiled are dependencies for compilation. An application
 release does not start them.
 The first source build can take a long time and use much disk space.
