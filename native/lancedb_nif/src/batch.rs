@@ -77,6 +77,18 @@ fn batch_from_terms(
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
+fn batch_from_columns(
+    columns: Term<'_>,
+    schema: String,
+    metadata: std::collections::HashMap<String, String>,
+) -> Result<ResourceArc<BatchResource>, Failure> {
+    let schema = crate::schema::definition::explicit_schema(&schema)?;
+    let schema = std::sync::Arc::new(schema.as_ref().clone().with_metadata(metadata));
+    let batch = term_codec::decode_columns(columns, schema)?;
+    Ok(ResourceArc::new(BatchResource { batch }))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
 fn batch_infer(rows: Term<'_>) -> Result<ResourceArc<BatchResource>, Failure> {
     let batch = term_codec::infer_rows(rows)?;
     Ok(ResourceArc::new(BatchResource { batch }))

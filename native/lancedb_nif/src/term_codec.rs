@@ -2,7 +2,7 @@
 pub(crate) mod decode;
 pub(crate) mod encode;
 
-pub(crate) use decode::{decode_rows, infer_rows};
+pub(crate) use decode::{decode_columns, decode_rows, infer_rows};
 pub(crate) use encode::{encode_columns, encode_rows};
 
 rustler::atoms! {

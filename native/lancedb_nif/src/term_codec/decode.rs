@@ -31,6 +31,193 @@ pub(crate) fn decode_rows(rows: Term<'_>, schema: SchemaRef) -> Result<RecordBat
     decode_row_slice(&list, schema)
 }
 
+/// Decodes a columnar BEAM map (`%{column => [values]}`) directly into an Arrow RecordBatch.
+/// Vector columns accept either a list of vectors (lists or `{:binary, bytes}`) or a single
+/// flat `{:binary, contiguous_bytes}` tuple containing `num_rows * dim` packed elements.
+pub(crate) fn decode_columns(columns: Term<'_>, schema: SchemaRef) -> Result<RecordBatch, Failure> {
+    if !columns.is_map() {
+        return Err("Columns must be a plain map".into());
+    }
+    let iter = MapIterator::new(columns).ok_or("Columns must be a plain map")?;
+    let num_cols = schema.fields().len();
+    let col_index: HashMap<&str, usize> = schema
+        .fields()
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.name().as_str(), i))
+        .collect();
+    let mut raw_cols: Vec<Option<Term<'_>>> = vec![None; num_cols];
+    let mut count = 0usize;
+    for (key, val) in iter {
+        if is_struct_key(key) {
+            return Err("Columns must be a plain map, not a struct".into());
+        }
+        count += 1;
+        let key_str = map_key_string(key)?;
+        let Some(&idx) = col_index.get(key_str.as_str()) else {
+            return Err("Columns map must contain every table column and no extra fields".into());
+        };
+        if raw_cols[idx].replace(val).is_some() {
+            return Err("Duplicate column keys".into());
+        }
+    }
+    if count != num_cols {
+        return Err("Columns map must contain every table column and no extra fields".into());
+    }
+
+    enum ColumnInput<'a> {
+        List(Vec<Term<'a>>),
+        FlatVector { bytes: &'a [u8], num_rows: usize },
+    }
+
+    let mut inputs = Vec::with_capacity(num_cols);
+    let mut expected_rows: Option<usize> = None;
+
+    for (col_idx, term_opt) in raw_cols.into_iter().enumerate() {
+        let field = schema.field(col_idx);
+        let term = term_opt.ok_or_else(|| format!("Missing column '{}'", field.name()))?;
+        let input = if let Some(bytes) = try_flat_packed_vector(field, term)? {
+            let stride = vector_row_bytes(field.data_type())
+                .ok_or("Flat packed binaries are only supported for primitive vector columns")?;
+            if !bytes.len().is_multiple_of(stride) {
+                return Err(format!(
+                    "Column '{}': flat packed vector byte length {} is not a multiple of row stride {stride}",
+                    field.name(),
+                    bytes.len()
+                )
+                .into());
+            }
+            ColumnInput::FlatVector {
+                bytes,
+                num_rows: bytes.len() / stride,
+            }
+        } else {
+            let list = proper_list(term, "Column values must be a proper list")?;
+            ColumnInput::List(list)
+        };
+        let len = match &input {
+            ColumnInput::List(list) => list.len(),
+            ColumnInput::FlatVector { num_rows, .. } => *num_rows,
+        };
+        if let Some(prev) = expected_rows {
+            if len != prev {
+                return Err(
+                    format!("Column '{}' has {len} rows, expected {prev}", field.name()).into(),
+                );
+            }
+        } else {
+            expected_rows = Some(len);
+        }
+        inputs.push(input);
+    }
+
+    if expected_rows.unwrap_or(0) == 0 {
+        return Ok(RecordBatch::new_empty(schema));
+    }
+
+    let arrays = schema
+        .fields()
+        .iter()
+        .zip(inputs)
+        .map(|(field, input)| {
+            match input {
+                ColumnInput::List(terms) => build_array(field, &terms, None, 2),
+                ColumnInput::FlatVector { bytes, num_rows } => {
+                    build_flat_packed_vector(field, bytes, num_rows)
+                }
+            }
+            .map_err(|e| {
+                let message = format!("Column '{}': {e}", field.name());
+                Failure::from_error(e).context(message)
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    RecordBatch::try_new(schema, arrays).map_err(Failure::from_error)
+}
+
+fn vector_row_bytes(data_type: &DataType) -> Option<usize> {
+    let DataType::FixedSizeList(item, dim) = data_type else {
+        return None;
+    };
+    let elem = match item.data_type() {
+        DataType::UInt8 => 1,
+        DataType::Float16 => 2,
+        DataType::Float32 => 4,
+        DataType::Float64 => 8,
+        _ => return None,
+    };
+    (*dim > 0).then_some(*dim as usize * elem)
+}
+
+fn try_flat_packed_vector<'a>(field: &Field, term: Term<'a>) -> Result<Option<&'a [u8]>, Failure> {
+    if !term.is_tuple() {
+        return Ok(None);
+    }
+    if vector_row_bytes(field.data_type()).is_none() {
+        return Err("Column values must be a proper list".into());
+    }
+    decode_packed_vector(term)
+}
+
+fn build_flat_packed_vector(
+    field: &Field,
+    bytes: &[u8],
+    num_rows: usize,
+) -> Result<ArrayRef, Failure> {
+    let DataType::FixedSizeList(item, dim) = field.data_type() else {
+        return Err("Expected vector column".into());
+    };
+    let total = num_rows * (*dim as usize);
+    let values: ArrayRef = match item.data_type() {
+        DataType::Float32 => {
+            let mut vals = PrimitiveBuilder::<Float32Type>::with_capacity(total);
+            for &chunk in bytes.as_chunks::<4>().0 {
+                let v = f32::from_ne_bytes(chunk);
+                if !v.is_finite() {
+                    return Err("Vector elements must be finite floats".into());
+                }
+                vals.append_value(v);
+            }
+            Arc::new(vals.finish())
+        }
+        DataType::Float64 => {
+            let mut vals = PrimitiveBuilder::<Float64Type>::with_capacity(total);
+            for &chunk in bytes.as_chunks::<8>().0 {
+                let v = f64::from_ne_bytes(chunk);
+                if !v.is_finite() {
+                    return Err("Vector elements must be finite floats".into());
+                }
+                vals.append_value(v);
+            }
+            Arc::new(vals.finish())
+        }
+        DataType::Float16 => {
+            let mut vals = PrimitiveBuilder::<Float16Type>::with_capacity(total);
+            for &chunk in bytes.as_chunks::<2>().0 {
+                let v = <Float16Type as ArrowPrimitiveType>::Native::from_ne_bytes(chunk);
+                if !v.is_finite() {
+                    return Err("Vector elements must be finite floats".into());
+                }
+                vals.append_value(v);
+            }
+            Arc::new(vals.finish())
+        }
+        DataType::UInt8 => {
+            let mut vals = PrimitiveBuilder::<UInt8Type>::with_capacity(total);
+            vals.append_slice(bytes);
+            Arc::new(vals.finish())
+        }
+        _ => return Err("Unsupported flat packed vector element type".into()),
+    };
+    Ok(Arc::new(FixedSizeListArray::new(
+        item.clone(),
+        *dim,
+        values,
+        None,
+    )))
+}
+
 /// Infers a flat scalar/vector schema from the first row and decodes all rows directly.
 pub(crate) fn infer_rows(rows: Term<'_>) -> Result<RecordBatch, Failure> {
     let list = proper_list(rows, "Rows must be a list")?;

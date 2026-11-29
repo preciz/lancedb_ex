@@ -296,6 +296,10 @@ defmodule LanceDB.Native do
       do:
         batch_from_terms([map()], String.t(), %{String.t() => String.t()}) :: result(reference())
     ),
+    quote(
+      do:
+        batch_from_columns(map(), String.t(), %{String.t() => String.t()}) :: result(reference())
+    ),
     quote(do: batch_infer([map()]) :: result(reference())),
     quote(do: schema_validate(String.t()) :: result(:ok)),
     quote(do: tokenize(String.t(), String.t()) :: result(String.t())),

@@ -33,6 +33,23 @@ defmodule LanceDB.Batch do
     end)
   end
 
+  @doc """
+  Encodes a columnar map (`%{column => [values]}`) against an explicit schema
+  without allocating per-row Elixir maps.
+
+  Every schema column must be present with the same row count. Vector columns
+  accept either a list of vectors (lists or `{:binary, bytes}` tuples, with
+  `nil` for nullable rows) or a single flat `{:binary, contiguous_bytes}` tuple
+  containing `num_rows * dim` native-endian elements (for example
+  `{:binary, Nx.to_binary(tensor_2d)}`).
+  """
+  @spec from_columns(map(), Schema.t()) :: LanceDB.result(t())
+  def from_columns(columns, %Schema{} = schema) do
+    LanceDB.Execution.run(:batch_from_columns, fn ->
+      Backend.batch_from_columns(columns, SchemaCodec.encode!(schema), schema.metadata)
+    end)
+  end
+
   @doc "Converts the batch into string-keyed Elixir row maps."
   @spec to_rows(t()) :: LanceDB.result([map()])
   def to_rows(%__MODULE__{} = batch) do

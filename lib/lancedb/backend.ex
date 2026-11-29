@@ -237,6 +237,12 @@ defmodule LanceDB.Backend do
          do: {:ok, %Batch{resource: r}}
   end
 
+  @spec batch_from_columns(map(), String.t(), %{String.t() => String.t()}) :: result(Batch.t())
+  def batch_from_columns(columns, schema_json, metadata) do
+    with {:ok, r} <- Native.batch_from_columns(columns, schema_json, metadata),
+         do: {:ok, %Batch{resource: r}}
+  end
+
   @spec batch_infer([map()]) :: result(Batch.t())
   def batch_infer(rows) do
     with {:ok, r} <- Native.batch_infer(rows), do: {:ok, %Batch{resource: r}}
