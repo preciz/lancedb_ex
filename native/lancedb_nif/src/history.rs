@@ -163,12 +163,29 @@ async fn restore_version_impl(
         .checkout_branch(&branch, Some(version))
         .await
         .map_err(Failure::from_error)?;
-    snapshot.restore().await.map_err(Failure::write_error)?;
-    let version = snapshot.version().await.map_err(Failure::write_error)?;
+    // Capture the exact version written by the restore transaction rather than
+    // re-reading branch HEAD after restore, which can race with concurrent writers.
+    let committed_version = if let Some(wrapper) = snapshot.dataset() {
+        let mut dataset = wrapper
+            .get()
+            .await
+            .map_err(Failure::from_error)?
+            .as_ref()
+            .clone();
+        dataset.restore().await.map_err(Failure::write_error)?;
+        let committed = dataset.version().version;
+        if let Some(live_wrapper) = table.table.dataset() {
+            live_wrapper.update(dataset);
+        }
+        committed
+    } else {
+        snapshot.restore().await.map_err(Failure::write_error)?;
+        snapshot.version().await.map_err(Failure::write_error)?
+    };
     table
         .table
         .checkout_latest()
         .await
         .map_err(Failure::write_error)?;
-    Ok(version)
+    Ok(committed_version)
 }

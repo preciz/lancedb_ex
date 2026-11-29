@@ -89,4 +89,41 @@ defmodule LanceDB.HistoryTest do
       assert_raise ArgumentError, fn -> LanceDB.History.snapshot(table, version) end
     end
   end
+
+  test "concurrent restores and appends report distinct commit versions matching their snapshots",
+       %{conn: conn, table: table} do
+    assert {:ok, v1} = LanceDB.History.version(table)
+    assert {:ok, _} = LanceDB.Table.add(table, [%{id: 2, text: "second"}])
+
+    {:ok, append_handle} = LanceDB.Connection.open_table(conn, "docs")
+    {:ok, restore_handle} = LanceDB.Connection.open_table(conn, "docs")
+
+    results =
+      1..10
+      |> Enum.flat_map(fn i ->
+        append_task =
+          Task.async(fn ->
+            {:append, LanceDB.Table.add(append_handle, [%{id: 100 + i, text: "a#{i}"}])}
+          end)
+
+        restore_task =
+          Task.async(fn ->
+            {:restore, LanceDB.History.restore(restore_handle, v1)}
+          end)
+
+        [Task.await(append_task, 10_000), Task.await(restore_task, 10_000)]
+      end)
+
+    committed_versions =
+      for {op, {:ok, %LanceDB.WriteResult{version: v}}} <- results do
+        if op == :restore do
+          {:ok, snap} = LanceDB.History.snapshot(table, v)
+          assert {:ok, [%{"id" => 1, "text" => "original"}]} = LanceDB.Query.query(snap)
+        end
+
+        v
+      end
+
+    assert length(committed_versions) == length(Enum.uniq(committed_versions))
+  end
 end
