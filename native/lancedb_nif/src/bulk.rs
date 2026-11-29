@@ -89,7 +89,11 @@ async fn merge_stream_open_impl(
     let schema = table.table.schema().await.map_err(Failure::from_error)?;
     for key in &keys {
         let field = schema.field_with_name(key).map_err(Failure::from_error)?;
-        if field.data_type() != &arrow_schema::DataType::Utf8 && !field.data_type().is_integer() {
+        if !matches!(
+            field.data_type(),
+            arrow_schema::DataType::Utf8 | arrow_schema::DataType::LargeUtf8
+        ) && !field.data_type().is_integer()
+        {
             return Err("Merge keys must be string or integer columns".into());
         }
     }

@@ -134,4 +134,41 @@ defmodule LanceDB.MergeTest do
 
     assert {:ok, 3} = LanceDB.Table.count_rows(table)
   end
+
+  test "upsert and merge support :large_string keys", %{path: path} do
+    {:ok, conn} = LanceDB.connect(Path.join(path, "large_utf8_merge"))
+    schema = LanceDB.Schema.new(id: :large_string, value: :int64)
+
+    {:ok, table} =
+      LanceDB.Connection.create_table(
+        conn,
+        "large_keys",
+        [%{id: "k1", value: 1}, %{id: "k2", value: 2}],
+        schema: schema
+      )
+
+    assert {:ok, %LanceDB.WriteResult{inserted: 1, updated: 1}} =
+             LanceDB.Table.upsert(
+               table,
+               [%{id: "k2", value: 20}, %{id: "k3", value: 30}],
+               on: :id
+             )
+
+    assert {:ok, %LanceDB.WriteResult{inserted: 1, updated: 2, deleted: 1}} =
+             LanceDB.Table.merge(
+               table,
+               [%{id: "k2", value: 200}, %{id: "k3", value: 30}, %{id: "k4", value: 40}],
+               on: :id,
+               when_matched_update_all: true,
+               when_not_matched_insert_all: true,
+               when_not_matched_by_source_delete: true
+             )
+
+    assert {:ok,
+            [
+              %{"id" => "k2", "value" => 200},
+              %{"id" => "k3", "value" => 30},
+              %{"id" => "k4", "value" => 40}
+            ]} = LanceDB.Query.query(table, order_by: [asc: :id])
+  end
 end
