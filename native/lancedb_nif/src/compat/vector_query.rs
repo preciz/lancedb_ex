@@ -3,7 +3,7 @@
 //! shared scan for Float32, while substituting typed Float16/Float64/UInt8
 //! query vectors and planning Float16/Float64 batches independently.
 use arrow_array::ArrayRef;
-use arrow_schema::DataType;
+use arrow_schema::{DataType, Schema};
 use futures::{future::try_join_all, TryStreamExt};
 use lance_datafusion::exec::{analyze_plan, execute_plan};
 use lancedb::arrow::{SendableRecordBatchStream, SimpleRecordBatchStream};
@@ -114,12 +114,47 @@ impl ExecutableQuery for Query {
             return self.query.execute_with_options(options).await;
         }
         let plan = self.create_plan(options).await?;
-        let schema = plan.schema();
+        let physical_schema = plan.schema();
+        let convert_json = physical_schema
+            .fields()
+            .iter()
+            .any(|field| lance_arrow::json::has_json_fields(field));
+        let schema = if convert_json {
+            let fields: Vec<_> = physical_schema
+                .fields()
+                .iter()
+                .map(|field| {
+                    if lance_arrow::json::has_json_fields(field) {
+                        lance_arrow::json::lance_json_to_arrow_json(field)
+                    } else {
+                        field.as_ref().clone()
+                    }
+                })
+                .collect();
+            Arc::new(Schema::new_with_metadata(
+                fields,
+                physical_schema.metadata().clone(),
+            ))
+        } else {
+            physical_schema
+        };
         let stream = execute_plan(plan, Default::default())?;
-        Ok(Box::pin(SimpleRecordBatchStream {
-            schema,
-            stream: stream.map_err(Into::into),
-        }))
+        let stream = stream.map_err(lancedb::Error::from).and_then(move |batch| {
+            let converted = if convert_json {
+                crate::compat::json::mask_unreachable(&batch)
+                    .map_err(|err| lancedb::Error::InvalidInput {
+                        message: err.message,
+                    })
+                    .and_then(|masked| {
+                        lance_arrow::json::convert_lance_json_to_arrow(&masked)
+                            .map_err(|err| lancedb::Error::Arrow { source: err })
+                    })
+            } else {
+                Ok(batch)
+            };
+            futures::future::ready(converted)
+        });
+        Ok(Box::pin(SimpleRecordBatchStream { schema, stream }))
     }
 
     async fn explain_plan(&self, verbose: bool) -> lancedb::Result<String> {

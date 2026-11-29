@@ -159,4 +159,46 @@ defmodule LanceDB.VectorTypesTest do
       end)
     end
   end
+
+  test "float16 and float64 vector and hybrid searches return consistent arrow.json schemas", %{
+    db: db
+  } do
+    for dtype <- [:float16, :float64] do
+      schema =
+        LanceDB.Schema.new(
+          id: :int64,
+          text: :string,
+          payload: :json,
+          vector: {:vector, 2, dtype}
+        )
+
+      {:ok, table} =
+        LanceDB.Connection.create_table(
+          db,
+          "typed_json_#{dtype}",
+          [
+            %{id: 1, text: "elixir vector", payload: %{"tag" => "beam"}, vector: [1.0, 0.0]},
+            %{id: 2, text: "rust storage", payload: %{"tag" => "lance"}, vector: [0.0, 1.0]}
+          ],
+          schema: schema
+        )
+
+      assert {:ok, :created} = LanceDB.Index.create(table, :text, type: :fts)
+
+      vec_query = LanceDB.Query.new(table, {:vector, [1.0, 0.0]}, limit: 2)
+      assert {:ok, expected_schema} = LanceDB.Query.schema(vec_query)
+      batches = vec_query |> LanceDB.Query.stream_batches(batch_size: 2) |> Enum.to_list()
+      assert [batch] = batches
+      assert {:ok, ^expected_schema} = LanceDB.Batch.schema(batch)
+
+      assert {:ok, [%{"id" => 1, "payload" => %{"tag" => "beam"}} | _]} =
+               LanceDB.Query.all(vec_query)
+
+      hybrid_query =
+        LanceDB.Query.new(table, {:hybrid, [1.0, 0.0], "elixir"}, text_column: :text, limit: 2)
+
+      assert {:ok, hybrid_rows} = LanceDB.Query.all(hybrid_query)
+      assert Enum.any?(hybrid_rows, &(&1["id"] == 1 and &1["payload"] == %{"tag" => "beam"}))
+    end
+  end
 end
