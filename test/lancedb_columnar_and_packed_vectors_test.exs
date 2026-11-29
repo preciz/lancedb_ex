@@ -1,6 +1,7 @@
 defmodule LanceDB.ColumnarAndPackedVectorsTest do
   use LanceDB.DataCase, async: true
-  alias LanceDB.{Batch, Connection, Error, Index, Query, Schema, Source, Table}
+  use ExUnitProperties
+  alias LanceDB.{Batch, Connection, Error, History, Index, Query, Schema, Source, Table}
 
   setup %{path: path} do
     {:ok, conn} = Connection.connect(path)
@@ -208,4 +209,184 @@ defmodule LanceDB.ColumnarAndPackedVectorsTest do
     assert {:ok, batch} = Batch.from_rows([%{id: 1, kv: %{key => 42}}], map_schema)
     assert {:ok, [%{"id" => 1, "kv" => [{^key, 42}]}]} = Batch.to_rows(batch)
   end
+
+  test "Batch.from_columns/2 supports columnar maps, flat packed vector columns, and validation" do
+    schema =
+      Schema.new(
+        id: :int64,
+        label: :string,
+        f32: {:vector, 2, :float32},
+        f64: {:vector, 2, :float64},
+        f16: {:vector, 2, :float16},
+        u8: {:vector, 2, :uint8}
+      )
+
+    flat_f32 = pack_f32([1.0, 2.5, -0.5, 4.0])
+    flat_f64 = pack_f64([0.125, -3.5, 4.0, 5.0])
+    flat_f16 = pack_f16([1.5, -2.0, 0.5, 0.25])
+    flat_u8 = <<10, 200, 1, 2>>
+
+    {:ok, batch} =
+      Batch.from_columns(
+        %{
+          id: [1, 2],
+          label: ["a", nil],
+          f32: {:binary, flat_f32},
+          f64: {:binary, flat_f64},
+          f16: {:binary, flat_f16},
+          u8: {:binary, flat_u8}
+        },
+        schema
+      )
+
+    assert 2 == Batch.size(batch)
+
+    assert {:ok, cols} = Batch.to_columns(batch)
+    assert cols["id"] == [1, 2]
+    assert cols["label"] == ["a", nil]
+    assert cols["f32"] == [[1.0, 2.5], [-0.5, 4.0]]
+    assert cols["f64"] == [[0.125, -3.5], [4.0, 5.0]]
+    assert cols["f16"] == [[1.5, -2.0], [0.5, 0.25]]
+    assert cols["u8"] == [[10, 200], [1, 2]]
+
+    # Round-trip Batch.to_columns/1 output back through Batch.from_columns/2.
+    assert {:ok, roundtripped} = Batch.from_columns(cols, schema)
+    assert Batch.to_rows(roundtripped) == Batch.to_rows(batch)
+
+    # Empty columns (both empty lists and empty flat vector binaries).
+    assert {:ok, empty} =
+             Batch.from_columns(
+               %{
+                 id: [],
+                 label: [],
+                 f32: {:binary, <<>>},
+                 f64: [],
+                 f16: [],
+                 u8: {:binary, <<>>}
+               },
+               schema
+             )
+
+    assert 0 == Batch.size(empty)
+
+    # Validation errors.
+    simple = Schema.new(id: :int64, vec: {:vector, 2, :float32})
+    nan_f32 = <<0x7FC00000::unsigned-32-native>>
+
+    for invalid <- [
+          :not_a_map,
+          %URI{},
+          %{id: [1]},
+          %{id: [1], vec: [[1.0, 2.0]], extra: [1]},
+          %{:id => [1], "id" => [1], :vec => [[1.0, 2.0]]},
+          %{id: [1, 2], vec: [[1.0, 2.0]]},
+          %{id: [1, 2], vec: {:binary, pack_f32([1.0, 2.0])}},
+          %{id: [1], vec: {:binary, pack_f32([1.0])}},
+          %{id: [1], vec: {:binary, nan_f32 <> pack_f32([1.0])}},
+          %{id: {:binary, <<1, 2, 3, 4, 5, 6, 7, 8>>}, vec: [[1.0, 2.0]]},
+          %{id: [1 | 2], vec: [[1.0, 2.0]]}
+        ] do
+      assert {:error, %Error{kind: :invalid_data}} = Batch.from_columns(invalid, simple)
+    end
+  end
+
+  test "single-batch Table.add rejects snapshots and delivers progress notifications", %{
+    conn: conn
+  } do
+    schema = Schema.new(id: :int64, vec: {:vector, 2, :float32})
+    {:ok, table} = Connection.create_empty_table(conn, "batch_contracts", schema)
+
+    {:ok, batch} =
+      Batch.from_columns(%{id: [1, 2], vec: {:binary, pack_f32([1.0, 0.0, 0.0, 1.0])}}, schema)
+
+    {:ok, snapshot} = History.snapshot(table, 1)
+
+    assert {:error,
+            %Error{
+              kind: :invalid_data,
+              operation: :add,
+              details: %{phase: :validation, commit_outcome: :not_started}
+            }} = Table.add(snapshot, Source.batches([batch]))
+
+    tag = make_ref()
+
+    assert {:ok, %{inserted: 2, commits: 1}} =
+             Table.add(table, Source.batches([batch]), progress: {self(), tag})
+
+    assert_receive {:lancedb_write_progress, ^tag, %{done: true, output_rows: rows}}
+                   when is_integer(rows) and rows >= 0
+  end
+
+  property "Batch.from_columns/2 and Batch.to_columns/2 agree with row codecs across vector dtypes" do
+    dtype_gen = member_of([:float16, :float32, :float64, :uint8])
+
+    check all(
+            dtype <- dtype_gen,
+            dim <- integer(1..6),
+            n <- integer(0..8),
+            ids <- list_of(integer(-10_000..10_000), length: n),
+            labels <- list_of(one_of([constant(nil), string(:utf8, max_length: 12)]), length: n),
+            vec_present <- list_of(boolean(), length: n),
+            raw_vecs <- list_of(vector_gen(dtype, dim), length: n),
+            max_runs: 25
+          ) do
+      schema = Schema.new(id: :int64, label: :string, vec: {:vector, dim, dtype})
+
+      vecs_list =
+        Enum.zip_with(vec_present, raw_vecs, fn
+          true, v -> v
+          false, _ -> nil
+        end)
+
+      vecs_packed =
+        Enum.map(vecs_list, fn
+          nil -> nil
+          v -> {:binary, pack_vector(dtype, v)}
+        end)
+
+      rows =
+        Enum.zip_with([ids, labels, vecs_list], fn [id, label, vec] ->
+          %{id: id, label: label, vec: vec}
+        end)
+
+      assert {:ok, from_rows} = Batch.from_rows(rows, schema)
+
+      assert {:ok, from_cols} =
+               Batch.from_columns(%{id: ids, label: labels, vec: vecs_packed}, schema)
+
+      assert Batch.to_rows(from_cols) == Batch.to_rows(from_rows)
+      assert {:ok, cols} = Batch.to_columns(from_cols)
+      assert {:ok, cols_packed} = Batch.to_columns(from_cols, packed_vectors: true)
+      assert cols["id"] == ids
+      assert cols["label"] == labels
+
+      expected_packed =
+        Enum.map(vecs_list, fn
+          nil -> nil
+          v -> pack_vector(dtype, v)
+        end)
+
+      assert cols_packed["vec"] == expected_packed
+
+      # When all vectors are non-null, flat contiguous binary column matches too.
+      if Enum.all?(vec_present) do
+        flat = IO.iodata_to_binary(expected_packed)
+
+        assert {:ok, from_flat} =
+                 Batch.from_columns(%{id: ids, label: labels, vec: {:binary, flat}}, schema)
+
+        assert Batch.to_rows(from_flat) == Batch.to_rows(from_rows)
+      end
+    end
+  end
+
+  defp vector_gen(:uint8, dim), do: list_of(integer(0..255), length: dim)
+  defp vector_gen(:float16, dim), do: list_of(map(integer(-100..100), &(&1 / 4.0)), length: dim)
+  defp vector_gen(:float32, dim), do: list_of(map(integer(-1000..1000), &(&1 / 8.0)), length: dim)
+  defp vector_gen(:float64, dim), do: list_of(float(min: -1.0e6, max: 1.0e6), length: dim)
+
+  defp pack_vector(:float16, v), do: pack_f16(v)
+  defp pack_vector(:float32, v), do: pack_f32(v)
+  defp pack_vector(:float64, v), do: pack_f64(v)
+  defp pack_vector(:uint8, v), do: :erlang.list_to_binary(v)
 end

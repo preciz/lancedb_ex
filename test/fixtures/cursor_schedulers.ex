@@ -101,6 +101,26 @@ try do
   end)
 
   :ok = ObjectStoreFixture.release(server)
+  flush_notifications.(flush_notifications)
+
+  # Single-shot Query.all also releases its read permit on caller death while storage is held.
+  :ok = ObjectStoreFixture.hold(server)
+
+  {one_shot_owner, one_shot_monitor} =
+    spawn_monitor(fn ->
+      Query.query(remote)
+    end)
+
+  assert_receive {^server, :blocked, _key}, 5_000
+  assert {:error, %Error{kind: :busy}} = Query.query(local)
+  Process.exit(one_shot_owner, :kill)
+  assert_receive {:DOWN, ^one_shot_monitor, :process, ^one_shot_owner, :killed}, 5_000
+
+  LanceDB.TestSupport.assert_eventually(fn ->
+    match?({:ok, [%{"id" => 1}, %{"id" => 2}]}, Query.query(local))
+  end)
+
+  :ok = ObjectStoreFixture.release(server)
   IO.puts("scheduler remains available; timeout delivered; storage read completed")
 after
   ObjectStoreFixture.release(server)
