@@ -275,7 +275,12 @@ fn stream_next_batch<'a>(
         }
         Err(mpsc::error::TrySendError::Closed(_)) => {
             // Completion is published before closing the request queue.
-            let result = cursor.channels.terminal.borrow().clone().unwrap();
+            let result = cursor
+                .channels
+                .terminal
+                .borrow()
+                .clone()
+                .unwrap_or_else(|| Err(Failure::new("execution", "Stream worker terminated")));
             return Ok(result?
                 .map(|batch| ResourceArc::new(crate::batch::BatchResource { batch }))
                 .encode(env));

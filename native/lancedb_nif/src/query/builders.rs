@@ -116,7 +116,7 @@ async fn prepare_text(
     {
         return Err(Failure::new(
             "unsupported",
-            "Ordering by _doc_index is not supported by LanceDB 0.40.0; order by stored columns or scores",
+            "Ordering by _doc_index is not supported by LanceDB 0.41.0; order by stored columns or scores",
         ));
     }
     let fts = text
@@ -168,10 +168,12 @@ async fn prepare_vector(
     let mut read = options.read;
     let candidate_limit = if controls.hybrid.is_some() {
         read.offset = 0;
-        // Channel scores are still needed for fusion and callback normalization.
+        // Channel scores are still needed for RRF fusion.
         // The caller's scoring policy applies to the final hybrid result only.
         read.disable_scoring_autoprojection = false;
-        limit + options.read.offset
+        limit
+            .checked_add(options.read.offset)
+            .ok_or("Hybrid limit + offset overflows usize")?
     } else {
         limit
     };

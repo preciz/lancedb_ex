@@ -1,4 +1,4 @@
-//! LanceDB 0.40.0 supports scalar updates on blob tables, but not blob columns.
+//! LanceDB 0.41.0 supports scalar updates on blob tables, but not blob columns.
 use crate::error::Failure;
 use arrow_schema::{DataType, Field};
 
@@ -17,7 +17,7 @@ fn contains_blob(field: &Field) -> bool {
 
 pub(crate) fn validate(field: &Field) -> Result<(), Failure> {
     if contains_blob(field) {
-        return Err(Failure::new("unsupported", "LanceDB 0.40.0 cannot directly update columns containing blobs; use upsert or merge with complete records"));
+        return Err(Failure::new("unsupported", "LanceDB 0.41.0 cannot directly update columns containing blobs; use upsert or merge with complete records"));
     }
     Ok(())
 }

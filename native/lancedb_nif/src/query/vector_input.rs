@@ -271,11 +271,12 @@ fn column_shape(search_mode: &SearchMode, data_type: &DataType) -> Option<(usize
     };
     match vector {
         DataType::FixedSizeList(item, dimension)
-            if crate::value::vector_element_type(item.data_type())
+            if *dimension > 0
+                && crate::value::vector_element_type(item.data_type())
                 && (*search_mode != SearchMode::Multivector
                     || item.data_type() == &DataType::Float32) =>
         {
-            Some((*dimension as usize, item.data_type().clone()))
+            Some((usize::try_from(*dimension).ok()?, item.data_type().clone()))
         }
         _ => None,
     }

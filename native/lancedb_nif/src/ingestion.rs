@@ -104,7 +104,7 @@ impl ProgressTarget {
 
     fn send(&mut self, p: &lancedb::table::write_progress::WriteProgress) {
         let progress = Progress {
-            elapsed_ms: p.elapsed().as_millis() as u64,
+            elapsed_ms: u64::try_from(p.elapsed().as_millis()).unwrap_or(u64::MAX),
             output_rows: p.output_rows(),
             output_bytes: p.output_bytes(),
             total_rows: p.total_rows(),

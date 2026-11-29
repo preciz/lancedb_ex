@@ -1,4 +1,4 @@
-//! Validate the JSONB layout used by Lance 13 / jsonb 0.5 before SDK decoding.
+//! Validate the JSONB layout used by Lance 14 / lance-jsonb before SDK decoding.
 //! Its decoder assumes valid UTF-8 and can panic on malformed numeric payloads.
 //! Walk borrowed payloads; never materialize JSON rows or invoke that decoder.
 use crate::error::Failure;

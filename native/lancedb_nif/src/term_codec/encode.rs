@@ -242,9 +242,11 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
                         item.data_type(),
                         DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::UInt8
                     );
+                let size = usize::try_from(*size)
+                    .map_err(|_| "FixedSizeListArray dimension cannot be negative")?;
                 Self::FixedSizeList {
                     array: list,
-                    size: *size as usize,
+                    size,
                     item: Box::new(Self::prepare(
                         env,
                         item,

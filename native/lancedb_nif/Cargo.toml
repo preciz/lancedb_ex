@@ -2,8 +2,9 @@
 name = "lancedb_nif"
 version = "0.1.0"
 license = "MIT"
-authors = []
 edition = "2021"
+rust-version = "1.100.1"
+publish = false
 
 [lib]
 name = "lancedb_nif"
@@ -17,13 +18,15 @@ lance-datafusion = "=14.0.2"
 lance-index = "=14.0.2"
 lance-core = "=14.0.2"
 lance-arrow = "=14.0.2"
-arrow = { version = "58.0.0", features = ["json"] }
+arrow = { version = "58.0.0", default-features = false, features = ["ipc"] }
 arrow-array = "58.0.0"
 arrow-schema = "58.0.0"
-arrow-json = "58.0.0"
 arrow-cast = "58.0.0"
 tokio = { version = "1.43", features = ["rt-multi-thread", "sync", "macros", "time"] }
 futures = "0.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 url = "2"
+
+[dev-dependencies]
+arrow-json = "58.0.0"

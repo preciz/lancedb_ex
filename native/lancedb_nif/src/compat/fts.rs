@@ -1,4 +1,4 @@
-//! Lance 13 JSON document tokenization can unwind on malformed documents.
+//! Lance 14 JSON document tokenization can unwind on malformed documents.
 //! Contain that unwind at SDK calls; ordinary errors remain unchanged.
 use crate::error::Failure;
 use futures::FutureExt;

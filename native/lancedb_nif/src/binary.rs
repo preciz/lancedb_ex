@@ -1,5 +1,4 @@
-//! Schema-directed binary transport: input bytes use a tag; output carries a
-//! separate type tree so user structs can never be mistaken for transport tags.
+//! Hex-encoded binary helpers for SQL literal updates and query vector decoding.
 use crate::error::Failure;
 use arrow_schema::DataType;
 #[cfg(test)]

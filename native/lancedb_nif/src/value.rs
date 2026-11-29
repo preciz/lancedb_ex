@@ -216,8 +216,11 @@ pub(crate) fn sql_literal(value: &Value, data_type: &DataType) -> Result<String,
             let values = value.as_object().ok_or("Expected struct literal")?;
             let mut arguments = Vec::new();
             for field in fields {
+                let field_value = values
+                    .get(field.name())
+                    .ok_or_else(|| format!("Missing struct field '{}'", field.name()))?;
                 arguments.push(quote(field.name()));
-                arguments.push(sql_literal(&values[field.name()], field.data_type())?);
+                arguments.push(sql_literal(field_value, field.data_type())?);
             }
             Ok(format!("named_struct({})", arguments.join(",")))
         }

@@ -147,7 +147,9 @@ fn vector_row_bytes(data_type: &DataType) -> Option<usize> {
         DataType::Float64 => 8,
         _ => return None,
     };
-    (*dim > 0).then_some(*dim as usize * elem)
+    (*dim > 0)
+        .then(|| usize::try_from(*dim).ok()?.checked_mul(elem))
+        .flatten()
 }
 
 fn try_flat_packed_vector<'a>(field: &Field, term: Term<'a>) -> Result<Option<&'a [u8]>, Failure> {
@@ -723,8 +725,11 @@ fn build_fixed_size_binary(
     nullable: bool,
     width: i32,
 ) -> Result<ArrayRef, Failure> {
+    let expected = usize::try_from(width)
+        .ok()
+        .filter(|&w| w > 0)
+        .ok_or("Fixed-size binary width must be positive")?;
     let mut builder = FixedSizeBinaryBuilder::with_capacity(terms.len(), width);
-    let expected = width as usize;
     let zeros = vec![0u8; expected];
     for (row, &term) in terms.iter().enumerate() {
         if !is_active(active, row) {
@@ -970,7 +975,8 @@ fn decode_timestamp_ticks(
         let std_off: i64 = map_get_required(term, super::std_offset())?
             .decode()
             .map_err(|_| "Invalid DateTime std_offset")?;
-        return decode_calendar_timestamp(term, unit, utc_off + std_off);
+        let offset = i128::from(utc_off) + i128::from(std_off);
+        return decode_calendar_timestamp(term, unit, offset);
     }
     Err("Timestamp values must be DateTime/NaiveDateTime structs, ISO 8601 strings, or signed 64-bit epoch integers".into())
 }
@@ -978,7 +984,7 @@ fn decode_timestamp_ticks(
 fn decode_calendar_timestamp(
     term: Term<'_>,
     unit: &TimeUnit,
-    offset_seconds: i64,
+    offset_seconds: i128,
 ) -> Result<i64, Failure> {
     let y: i64 = map_get_required(term, super::year())?
         .decode()
@@ -1020,7 +1026,7 @@ fn decode_calendar_timestamp(
     }
     let utc_secs =
         i128::from(days) * 86_400 + i128::from(h) * 3600 + i128::from(mi) * 60 + i128::from(s)
-            - i128::from(offset_seconds);
+            - offset_seconds;
     let ticks = i64::try_from(utc_secs * i128::from(factor) + i128::from(nanos / step))
         .map_err(|_| "Timestamp overflows signed 64-bit storage")?;
     crate::timestamp::validate(ticks, factor)?;
@@ -1146,8 +1152,14 @@ fn build_fixed_size_list(
     if depth + 1 > MAX_TERM_DEPTH {
         return Err("Record nesting exceeds the maximum depth of 64".into());
     }
-    let size = dim as usize;
-    let total = terms.len() * size;
+    let size = usize::try_from(dim)
+        .ok()
+        .filter(|&s| s > 0)
+        .ok_or("Fixed-size list dimension must be positive")?;
+    let total = terms
+        .len()
+        .checked_mul(size)
+        .ok_or("Fixed-size list total elements overflow")?;
     let mut nulls = NullBufferBuilder::new(terms.len());
 
     // Fast path for primitive numeric vectors (accepts both Elixir lists and packed binaries!).
@@ -1580,6 +1592,12 @@ fn build_map(
     nullable: bool,
     depth: usize,
 ) -> Result<ArrayRef, Failure> {
+    if keys_sorted {
+        return Err(Failure::new(
+            "unsupported",
+            "Sorted Arrow map columns are unsupported",
+        ));
+    }
     let fields = crate::extended_value::map_fields(entries)?;
     let key_field = &fields[0];
     let val_field = &fields[1];
@@ -1598,11 +1616,15 @@ fn build_map(
             nulls.append_null();
         } else if term.is_map() {
             let iter = MapIterator::new(term).ok_or("Expected map")?;
-            let string_keys = matches!(key_field.data_type(), DataType::Utf8 | DataType::LargeUtf8);
+            let string_keys = !crate::json_value::is_json(key_field)
+                && matches!(key_field.data_type(), DataType::Utf8 | DataType::LargeUtf8);
             let mut seen_string_keys = HashSet::new();
             for (k, v) in iter {
                 if is_struct_key(k) {
                     return Err("Maps require a plain map or list of key/value pairs".into());
+                }
+                if is_nil(k) {
+                    return Err("Map keys cannot be null".into());
                 }
                 // Check atom/string key collisions immediately for string-keyed maps.
                 if string_keys && (k.is_atom() || k.is_binary()) {
@@ -1703,9 +1725,9 @@ fn build_map_keys(
     terms: &[Term<'_>],
     depth: usize,
 ) -> Result<ArrayRef, Failure> {
-    // Allow Elixir map atom keys for string-keyed Arrow Maps (matching Records.normalize_row).
+    // Allow Elixir map atom keys for string-keyed Arrow Maps.
     match key_field.data_type() {
-        DataType::Utf8 => {
+        DataType::Utf8 if !crate::json_value::is_json(key_field) => {
             let mut builder = StringBuilder::with_capacity(terms.len(), terms.len() * 12);
             for &term in terms {
                 if is_nil(term) {
@@ -1716,7 +1738,7 @@ fn build_map_keys(
             }
             Ok(Arc::new(builder.finish()))
         }
-        DataType::LargeUtf8 => {
+        DataType::LargeUtf8 if !crate::json_value::is_json(key_field) => {
             let mut builder = LargeStringBuilder::with_capacity(terms.len(), terms.len() * 12);
             for &term in terms {
                 if is_nil(term) {

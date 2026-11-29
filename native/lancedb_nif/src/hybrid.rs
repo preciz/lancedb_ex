@@ -19,7 +19,7 @@ pub(crate) struct HybridControls {
     pub(crate) rrf_k: f32,
 }
 
-/// The same final-result contract is used by RRF, callbacks and diagnostics.
+/// The same final-result contract is used by RRF fusion and diagnostics.
 pub(crate) struct HybridResultPlan {
     pub(crate) controls: HybridControls,
     pub(crate) limit: usize,
@@ -205,9 +205,12 @@ pub(crate) async fn hybrid_plan(
     } else {
         "add _relevance_score"
     };
+    let candidate_limit = limit
+        .checked_add(read.offset)
+        .ok_or("Hybrid limit + offset overflows usize")?;
     Ok(format!(
         "Vector channel:\n{vector}\nFull-text channel:\n{text}\nFusion: {fusion}\nReranker: RRF\nFinal ordering: {:?}\nPagination: offset={}, candidate_limit={}\nOutput: align channel columns, {scoring}, {row_id} _rowid\n",
-        result.order_by, read.offset, limit + read.offset
+        result.order_by, read.offset, candidate_limit
     ))
 }
 

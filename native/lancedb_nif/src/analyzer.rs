@@ -2,7 +2,7 @@ use crate::error::Failure;
 use lancedb::index::scalar::FtsIndexBuilder;
 use lancedb::index::IndexType;
 
-// SDK 0.40's public tokenize helpers discard deferred tokenizer errors.
+// LanceDB's public tokenize helpers discard deferred tokenizer errors.
 // Resolve their saved configuration and use the fallible collector instead.
 pub(crate) async fn saved_analyzer(
     table: &lancedb::Table,
