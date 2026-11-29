@@ -40,11 +40,11 @@ defmodule LanceDB.MixProject do
       ],
       deps: [
         {:telemetry, "~> 1.4"},
-        {:rustler_precompiled, "~> 0.10.0", runtime: false},
+        {:rustler_precompiled, "~> 0.10.1", runtime: false},
         {:rustler, "~> 0.38.0", optional: not @force_build?, runtime: false},
         {:stream_data, "~> 1.4", only: :test},
         {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false},
-        {:ex_doc, "~> 0.40.4", only: :dev, runtime: false}
+        {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
       ],
       package: [
         licenses: ["MIT"],
