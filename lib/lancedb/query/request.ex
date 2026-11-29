@@ -32,7 +32,7 @@ defmodule LanceDB.Query.Request do
     }
 
     request = lower(source, Map.merge(base, %{limit: limit, filter: c[:filter]}), c)
-    Plan.new(request, Map.get(c, :reranker, :rrf))
+    Plan.new(request)
   end
 
   defp lower(:scan, base, _), do: Map.put(base, :kind, :scan)
@@ -61,9 +61,7 @@ defmodule LanceDB.Query.Request do
       query: LanceDB.FTS.query!(text),
       column: c[:text_column],
       wand_factor: c[:wand_factor],
-      rrf_k: Map.get(c, :rrf_k, 60.0),
-      normalize: Map.get(c, :normalize, :score),
-      custom: Map.get(c, :reranker, :rrf) != :rrf
+      rrf_k: Map.get(c, :rrf_k, 60.0)
     }
 
     vector(base, vector, c, hybrid)
@@ -103,6 +101,9 @@ defmodule LanceDB.Query.Request do
       }
     })
   end
+
+  defp numbers({:binary, values}, _) when is_binary(values),
+    do: %{packed: Base.encode16(values, case: :lower)}
 
   defp numbers(values, %{distance: :hamming}), do: values
   defp numbers(values, _), do: Enum.map(values, &(&1 / 1))

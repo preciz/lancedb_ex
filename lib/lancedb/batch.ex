@@ -5,7 +5,7 @@ defmodule LanceDB.Batch do
   An immutable native Arrow record batch. Batches may be shared between processes.
 
   `Query.stream_batches/2` and `Table.add/3` with `Source.batches/2` transfer compatible batches without row
-  serialization. Conversion to Elixir maps is explicit through `to_rows/1`.
+  serialization. Conversion to Elixir maps is explicit through `to_rows/1` or columnar `to_columns/2`.
   Retaining a batch retains its Arrow buffers, including buffers shared by slices.
 
   IPC import checks Arrow structure and preserves external values. Writing a
@@ -13,30 +13,50 @@ defmodule LanceDB.Batch do
   including finite floats, temporal ranges, decimal precision and non-null
   vector elements, without converting the batch to Elixir rows.
   """
-  alias LanceDB.{Backend, Records, Result, Schema}
+  alias LanceDB.{Backend, Schema}
   @enforce_keys [:resource]
   defstruct [:resource]
   @opaque t :: %__MODULE__{resource: reference()}
 
-  @doc "Encodes rows against an explicit schema."
+  @doc """
+  Encodes rows against an explicit schema.
+
+  Vector columns accept either lists of numbers or `{:binary, bytes}` tuples with
+  packed native-endian buffers (`<<f32-native, ...>>` for `:float32`,
+  `<<f64-native, ...>>` for `:float64`, `<<f16-native, ...>>` for `:float16`, or
+  raw bytes for `:uint8`).
+  """
   @spec from_rows([map()], Schema.t()) :: LanceDB.result(t())
   def from_rows(rows, %Schema{} = schema) do
     LanceDB.Execution.run(:batch_from_rows, fn ->
-      with {:ok, records_wire} <- Records.prepare(rows, :typed, true),
-           do:
-             Backend.batch_from_terms(
-               records_wire,
-               SchemaCodec.encode!(schema),
-               schema.metadata
-             )
+      Backend.batch_from_terms(rows, SchemaCodec.encode!(schema), schema.metadata)
     end)
   end
 
   @doc "Converts the batch into string-keyed Elixir row maps."
   @spec to_rows(t()) :: LanceDB.result([map()])
   def to_rows(%__MODULE__{} = batch) do
-    LanceDB.Execution.run(:batch_rows, fn ->
-      with {:ok, json} <- Backend.batch_rows(batch), do: {:ok, Result.rows!(json)}
+    LanceDB.Execution.run(:batch_rows, fn -> Backend.batch_rows(batch) end)
+  end
+
+  @doc """
+  Converts the batch into a columnar map (`%{column_name => [values]}`).
+
+  Pass `packed_vectors: true` to emit non-null vector columns as packed
+  native-endian binaries instead of lists of numbers, suitable for zero-copy
+  ingestion into `Nx.from_binary/2` or re-insertion.
+  """
+  @spec to_columns(t(), keyword()) :: LanceDB.result(%{String.t() => [term()]})
+  def to_columns(%__MODULE__{} = batch, opts \\ []) do
+    opts = Keyword.validate!(opts, packed_vectors: false)
+    packed_vectors = Keyword.fetch!(opts, :packed_vectors)
+
+    if not is_boolean(packed_vectors) do
+      raise ArgumentError, "packed_vectors must be a boolean"
+    end
+
+    LanceDB.Execution.run(:batch_columns, fn ->
+      Backend.batch_columns(batch, packed_vectors)
     end)
   end
 

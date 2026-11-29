@@ -18,6 +18,8 @@ defmodule LanceDB.Query do
   @enforce_keys [:table]
   defstruct [:table, :definition]
 
+  @type vector :: [number()] | {:binary, binary()}
+
   @opaque t :: %__MODULE__{
             table: LanceDB.Table.t(),
             definition: Definition.t()
@@ -29,25 +31,25 @@ defmodule LanceDB.Query do
     do: build(table, :scan, opts)
 
   @doc "Selects vector search, retaining filters, projections and explicit limits."
-  @spec nearest_to(t(), [number()]) :: t()
+  @spec nearest_to(t(), vector()) :: t()
   def nearest_to(%__MODULE__{} = query, vector),
     do: select_source(query, {:vector, vector})
 
   @doc "Selects full-text search with a string or structured FTS query."
   @spec text(t(), LanceDB.FTS.input()) :: t()
   def text(%__MODULE__{} = query, text), do: select_source(query, {:text, text})
-  @doc "Selects hybrid search. Rerankers are supplied through options/2."
-  @spec hybrid(t(), [number()], LanceDB.FTS.input()) :: t()
+  @doc "Selects hybrid search using Reciprocal Rank Fusion (`:rrf_k`)."
+  @spec hybrid(t(), vector(), LanceDB.FTS.input()) :: t()
   def hybrid(%__MODULE__{} = query, vector, text),
     do: select_source(query, {:hybrid, vector, text})
 
   @doc "Selects independent searches for a batch of query vectors."
-  @spec nearest_to_many(t(), [[number()]]) :: t()
+  @spec nearest_to_many(t(), [vector()]) :: t()
   def nearest_to_many(%__MODULE__{} = query, vectors),
     do: select_source(query, {:batch, vectors})
 
   @doc "Selects document multivector search."
-  @spec multivector(t(), [[number()]]) :: t()
+  @spec multivector(t(), [vector()]) :: t()
   def multivector(%__MODULE__{} = query, vectors),
     do: select_source(query, {:multivector, vectors})
 
@@ -68,7 +70,7 @@ defmodule LanceDB.Query do
   standalone vector and text queries also accept score expressions through
   `select_as/2`. Hybrid expressions use stored columns in both channels.
 
-  Scores remain available internally for ranking and custom hybrid rerankers.
+  Scores remain available internally for ranking and hybrid RRF fusion.
   `:with_row_id`, element FTS `_doc_index`, and batch `query_index` are
   independent of this option.
   It applies to collected rows, streams, Arrow batches, and `schema/1`.
@@ -184,11 +186,11 @@ defmodule LanceDB.Query do
   See the [search controls](queries.md#search-controls) for projection, filtering,
   distances, index tuning, and deadlines.
   """
-  @spec search(LanceDB.Table.t(), [number()], keyword()) :: LanceDB.result([map()])
+  @spec search(LanceDB.Table.t(), vector(), keyword()) :: LanceDB.result([map()])
   def search(table, vector, opts \\ []), do: all(new(table, {:vector, vector}, opts))
 
   @doc "Runs independent vector queries immediately."
-  @spec batch_search(LanceDB.Table.t(), [[number()]], keyword()) :: LanceDB.result([map()])
+  @spec batch_search(LanceDB.Table.t(), [vector()], keyword()) :: LanceDB.result([map()])
   def batch_search(table, vectors, opts \\ []),
     do: all(new(table, {:batch, vectors}, opts))
 
@@ -196,7 +198,7 @@ defmodule LanceDB.Query do
   Runs document multivector search immediately. Cosine distance is the sum,
   over query vectors, of the smallest cosine distance to any vector in the document.
   """
-  @spec multivector_search(LanceDB.Table.t(), [[number()]], keyword()) :: LanceDB.result([map()])
+  @spec multivector_search(LanceDB.Table.t(), [vector()], keyword()) :: LanceDB.result([map()])
   def multivector_search(table, vectors, opts \\ []),
     do: all(new(table, {:multivector, vectors}, opts))
 
@@ -207,7 +209,7 @@ defmodule LanceDB.Query do
     do: all(new(table, {:text, text}, opts))
 
   @doc "Runs a hybrid query immediately."
-  @spec hybrid_search(LanceDB.Table.t(), [number()], LanceDB.FTS.input(), keyword()) ::
+  @spec hybrid_search(LanceDB.Table.t(), vector(), LanceDB.FTS.input(), keyword()) ::
           LanceDB.result([map()])
   def hybrid_search(table, vector, text, opts \\ []),
     do: all(new(table, {:hybrid, vector, text}, opts))

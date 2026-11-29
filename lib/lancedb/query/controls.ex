@@ -17,7 +17,7 @@ defmodule LanceDB.Query.Controls do
             :maximum_nprobes
           ] ++ @read
   @text [:text_column, :wand_factor]
-  @hybrid [:rrf_k, :normalize, :reranker] ++ @text
+  @hybrid [:rrf_k] ++ @text
   @max 9_223_372_036_854_775_807
 
   @spec normalize!(keyword()) :: map()
@@ -64,12 +64,8 @@ defmodule LanceDB.Query.Controls do
   defp validate_kind!({:text, _}, _, _), do: :ok
   defp validate_kind!({:take, _, _}, _, _), do: :ok
 
-  defp validate_kind!({:hybrid, _, _} = source, controls, limit) do
-    validate_vector!(source, controls, limit)
-
-    if Map.get(controls, :reranker, :rrf) != :rrf and Map.has_key?(controls, :rrf_k),
-      do: raise(ArgumentError, "rrf_k only applies to the RRF reranker")
-  end
+  defp validate_kind!({:hybrid, _, _} = source, controls, limit),
+    do: validate_vector!(source, controls, limit)
 
   defp validate_kind!(source, controls, limit), do: validate_vector!(source, controls, limit)
 
@@ -98,6 +94,7 @@ defmodule LanceDB.Query.Controls do
   end
 
   defp validate_representation!(_, _), do: :ok
+  defp binary_vector?({:binary, vector}) when is_binary(vector), do: byte_size(vector) > 0
   defp binary_vector?(vector), do: Enum.all?(vector, &(is_integer(&1) and &1 >= 0 and &1 <= 255))
 
   defp value!(:filter, value), do: Options.filter!(value)
@@ -186,9 +183,6 @@ defmodule LanceDB.Query.Controls do
     do: SearchControls.vector!(distance_range: value).distance_range |> List.to_tuple()
 
   defp value!(:approx_mode, value), do: SearchControls.vector!(approx_mode: value).approx_mode
-  defp value!(:reranker, value), do: LanceDB.Reranker.validate!(value)
-  defp value!(:normalize, value) when value in [:score, :rank], do: value
-  defp value!(:normalize, _), do: raise(ArgumentError, "normalize must be :score or :rank")
 
   defp value!(key, value) when key in [:rrf_k, :wand_factor] do
     min = if key == :rrf_k, do: 1.1754943508222875e-38, else: 1
