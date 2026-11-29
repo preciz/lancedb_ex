@@ -6,14 +6,12 @@ This package embeds [LanceDB](https://lancedb.com/) in Elixir through Rustler.
 Use local files or S3-compatible object storage. A database server is not
 necessary. Supply your own vector embeddings.
 
-The Elixir package version is `0.5.1`. The Rust software development kit
-(SDK) is pinned to `0.40.0`. Each native build has a separate immutable ID.
-The [selected native build](docs/installation.md#current-native-build) passed
-public download and production release checks on Linux x86_64, Linux ARM64,
-and Apple Silicon macOS, including supervised table caching, shared cache
-connections, background FTS warming, shared cache reuse, FTS query preparation,
-and standard table optimization. These binaries include the Rustls 0.23.46
-security fixes.
+The Elixir package version is `0.5.1`. Development source pins the Rust software
+development kit (SDK) to `0.41.0` (Lance `14.0.2`), and requires
+`LANCEDB_BUILD=true` until replacement immutable native artifacts are published
+and selected. Each native build has a separate immutable ID; the currently
+[selected native build](docs/installation.md#current-native-build) targets the
+`v0.5.1` release (`0.40.0` SDK).
 
 ## Requirements
 
@@ -44,8 +42,8 @@ mix compile
 ```
 
 Mix downloads the native archive and checks the committed checksum. The
-package supplies a default artifact URL. Direct database operations need no
-supervision tree entry. The optional table cache is application-supervised.
+package supplies a default artifact URL. Database operations need no
+supervision tree entry.
 
 Normal installation does not compile Rust or create checksums. Missing
 configuration, unsupported platforms, download failures, and incorrect
@@ -92,47 +90,17 @@ connection, and `Table.cache_stats/1`. See
 [table-open controls and cache statistics](docs/tables.md#table-open-controls-and-listing)
 for session sharing, option ranges, and examples.
 
-## Supervised table caching
-
-The optional table cache supports applications that retain
-handles and warm indexes in the background. Add it to your supervision tree:
-
-```elixir
-{LanceDB.TableCache,
- name: MyApp.TableCache,
- uri: "./data/vectors",
- max_tables: 64,
- index_cache_size_bytes: 112 * 1024 * 1024,
- metadata_cache_size_bytes: 16 * 1024 * 1024,
- read_consistency_interval_ms: 0}
-```
-
-```elixir
-{:ok, :scheduled} =
-  LanceDB.TableCache.prewarm(MyApp.TableCache, "documents", indexes: ["text_idx"])
-
-{:ok, table} = LanceDB.TableCache.fetch(MyApp.TableCache, "documents")
-{:ok, rows} = LanceDB.Query.full_text_search(table, "Elixir")
-```
-
-The application creates tables and indexes and decides when to warm them.
-The cache shares concurrent opens and index warming, retains one session,
-and limits handles and background work. Fetches and queries can proceed during
-warming. See [table caching](docs/table-cache.md) for status, invalidation,
-capacity controls and consistency guarantees.
-
 ## Documentation
 
 | Guide | Contents |
 | --- | --- |
 | [API guide](docs/api.md) | Handles, query defaults, errors, records, and telemetry. |
 | [Queries](docs/queries.md) | Filters, expressions, projections, direct retrieval, timeouts, diagnostics, and vector search. |
-| [Full-text and hybrid search](docs/search.md) | Text and list-element queries, analyzers, ranking callbacks, and result ordering. |
-| [Writes and streaming](docs/writes.md) | Input sources, appends, updates, merges, streams, progress, and backfills. |
-| [Schemas and data types](docs/schema.md) | Explicit schemas, nested values, blobs, timestamps, computed columns, schema changes, and metadata. |
+| [Full-text and hybrid search](docs/search.md) | Text and list-element queries, analyzers, hybrid RRF fusion, and result ordering. |
+| [Writes and streaming](docs/writes.md) | Input sources, appends, updates, merges, Arrow batches, columnar reads, streams, progress, and backfills. |
+| [Schemas and data types](docs/schema.md) | Explicit schemas, nested values, blobs, timestamps, schema changes, and metadata. |
 | [Indexes](docs/indexes.md) | Index types, training, search tuning, readiness, and native jobs. |
 | [Table operations](docs/tables.md) | Statistics, primary key declarations, history, tags, branches, clones, table options, and maintenance. |
-| [Table caching](docs/table-cache.md) | Optional supervision, shared handles, background warming, limits, and invalidation. |
 | [Installation and storage](docs/installation.md) | Native artifacts, authentication, deployment, offline builds, and S3 configuration. |
 | [Development and tests](docs/development.md) | Local checks, StreamData properties, coverage, and MinIO tests. |
 | [Native builds](docs/native-builds.md) | Explicit source builds, immutable artifacts, publication, and consumer checks. |

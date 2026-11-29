@@ -181,20 +181,6 @@ empty overwrite clears rows in one commit. See
 [Ingestion controls and write
 results](#ingestion-controls-and-write-results).
 
-## Writing tables with computed columns
-
-Writes to [SQL computed columns](schema.md#sql-computed-columns) supply only
-ordinary writable fields. Omit computed fields entirely, including nulls, and
-use `Table.write_schema/1` for Arrow batch or explicit Source schemas. This
-applies to append, merge, upsert, and incremental `commit: :batch` insertion.
-Partial updates can change ordinary inputs. Refresh the computed column afterward
-to update its values; new rows start with null placeholders.
-
-The pinned SDK's overwrite path replaces the table schema. `Table.add/3` rejects
-overwrite on computed-column tables before source consumption to preserve
-declarations. Top-level user metadata replacements preserve declarations and
-freshness tracking. See the schema guide for dependency and refresh behavior.
-
 ## Upserts and updates
 
 `upsert/3` inserts new rows and replaces rows that match the `:on` columns.
@@ -309,7 +295,7 @@ does not limit updates or inserts.
 
 Supply the source rows and update condition separately.
 
-Incoming rows must include every writable table field and omit computed columns.
+Incoming rows must include every table field.
 Keys must be unique, non-null
 strings or integers. `:on` defaults to `:id` and also accepts composite
 keys. Use unique keys in the target table. The merge does not add a

@@ -19,7 +19,7 @@ stats["fragment_stats"]["lengths"]
 
 Fragment lengths report physical row counts as `min`, `max`, integer
 `mean`, `p25`, `p50`, `p75`, and `p99`. These counts can include
-deleted rows. `num_rows` counts live rows. In LanceDB 0.40.0, a small
+deleted rows. `num_rows` counts live rows. In LanceDB 0.41.0, a small
 fragment has fewer than 100,000 physical rows. Empty tables return zero
 counts and distributions. Statistics use the table handle's version and
 read-consistency settings.
@@ -346,7 +346,7 @@ These operations return synchronously to the Elixir caller while native work
 runs on Tokio and replies by message. Storage waits retain no BEAM scheduler.
 Schedule maintenance in your application; the package does not schedule it.
 
-`optimize/1` wraps LanceDB 0.40.0's `OptimizeAction::All` under one native write
+`optimize/1` wraps LanceDB 0.41.0's `OptimizeAction::All` under one native write
 admission permit for the entire pass. Its fixed order is file compaction with SDK
 defaults, cleanup of versions older than seven days, and optimization of existing
 indexes with SDK defaults. It preserves current rows and schema, creates no missing

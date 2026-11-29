@@ -14,7 +14,7 @@ defmodule LanceDB.Execution do
   Writer owner death errors
   input and awaits the native result; cancellation never promises rollback after
   final commit has begun. Direct operations create no table process or connection
-  pool. `LanceDB.TableCache` provides optional application-supervised retention.
+  pool.
   """
   @type write_input(value) :: {:ok, value} | {:error, LanceDB.Error.reason()}
   @doc "Sets positive read and write concurrency limits across the BEAM VM. Omitted limits revert to their defaults, 64 reads and 16 writes."

@@ -7,7 +7,7 @@ Run all commands from the package directory.
 ## Development
 
 Use rustup so `rust-toolchain.toml` selects Rust 1.99.0, rustfmt and Clippy.
-Development source pins LanceDB 0.40.0 and Lance 13.0.0; Arrow remains on 58.
+Development source pins LanceDB 0.41.0 and Lance 14.0.2; Arrow remains on 58.
 Run these checks from the package directory. Set the source-build flag
 before you get dependencies:
 
@@ -37,31 +37,6 @@ Without `LANCEDB_BUILD=true`, tests use the published NIF. Set
 `LANCEDB_BUILD=true` before dependency resolution to check changes to Rust.
 The default suite does not need an S3 service or Phoenix application.
 CI runs the S3 suite separately.
-
-Tests tagged `:fts_preparation` run when the loaded NIF supports preparation.
-Both the selected public build and source builds support it, while older
-artifacts skip those checks. Source builds require it; packaged candidate builds
-automatically run the checks when their NIF implements it. Consumer smoke
-validation uses the same empty-analysis probe and keeps checking existing APIs
-with older native builds. Unexpected preparation errors fail verification.
-
-Tests tagged `:standard_optimization` follow the same capability gating. An invalid
-resource probe checks registration before native admission or storage: Rustler
-raises `:badarg` for the matching NIF, while an older stub raises `:nif_not_loaded`.
-Source builds require support; unexpected errors fail verification. Consumer
-validation exercises optimization on its temporary table when support is present.
-
-Tests tagged `:native_value_validation` check stricter Arrow write validation.
-Source builds run these tests automatically, and the native packaging workflow
-explicitly includes them against every candidate binary without compiling Rust
-in the consumer project. To verify a precompiled build locally, run
-`mix test --include native_value_validation`.
-
-Tests tagged `:native_operation_contract` cover snapshot mutation rejection,
-write-boundary metadata, cursor ownership and blob admission. Source builds run
-these checks automatically, and the packaging workflow explicitly includes them
-against every candidate binary. For a precompiled build, run
-`mix test --include native_operation_contract`.
 
 Rust changes require source-build validation and a new immutable native build
 before release. Passing tests with previously selected archives does not
@@ -104,11 +79,6 @@ write caller death retains admission until settlement. The table URI accessor
 is checked to complete without a storage request.
 Writer scheduler tests hold an upload and verify that finish and abort yield
 both dirty scheduler pools while retaining write admission until SDK settlement.
-Table-cache regressions gate background workers and S3 index reads to check
-coalescing, bounded concurrency, caller cleanup, LRU/idle eviction, retry, and
-invalidation during active work. They check index replacement and appended
-segments, shared session counters, and fewer first-query S3 index reads after
-warming than with an independent cold session.
 Connect/open scheduler tests hold both S3 reads and local SDK region-resolution
 requests. They check deadlines and caller death with one dirty CPU and one
 dirty I/O scheduler, including admission release before storage is released.

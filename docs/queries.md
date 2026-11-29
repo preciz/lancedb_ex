@@ -261,8 +261,8 @@ Standalone vector and full-text queries can reference their score in a
 Hybrid scores can be selected through `:columns`, rather than expressions
 that execute before fusion.
 
-Ranking and pagination keep their existing behavior. Custom rerankers continue to receive
-channel scores and row IDs; this option controls only the final result.
+Ranking and pagination keep their existing behavior. Hybrid fusion continues to
+use channel scores internally; this option controls only the final result.
 It does not change `:with_row_id`, element FTS `_doc_index`, or the `query_index` discriminator in batch
 searches. Scans and direct retrieval accept it without changing their results.
 The value must be a boolean; explicit `nil` is invalid.
@@ -423,13 +423,13 @@ verbosity option. It supports scans, vector searches, FTS, hybrid searches,
 and retrieval by row ID or offset. Defaults match the related immediate
 query API. This includes row limits. Each channel executes once.
 
-Hybrid analysis also runs the configured reranker and reports its final row
+Hybrid analysis also runs RRF fusion and reports its final row
 count. Ordinary analysis reads results incrementally and discards them.
 Hybrid ranking keeps its candidate sets.
 
 Analysis evaluates expressions against data and returns execution errors.
 The cooperative `:timeout_ms` includes preparation, planning, execution, and
-fusion. Metrics exclude conversion of result rows to JSON and BEAM maps.
+fusion. Metrics exclude direct conversion of result rows to BEAM maps.
 Planning time excludes earlier request preparation. Operator metrics can
 overlap. Do not add them to calculate total elapsed time.
 
@@ -657,7 +657,9 @@ use batch search.
 
 This name is reserved for metadata. Float32 batches can share a flat scan.
 Float16 and float64 batches use independent typed query plans to preserve
-precision and avoid an SDK 0.40 planning panic. Performance depends on the
+precision and avoid SDK batch-planning limitations. Vector queries also accept
+`{:binary, bytes}` packed native-endian vectors (for example `Nx.to_binary/1`)
+matching the target column's element type. Performance depends on the
 index, filters, and query count.
 
 `multivector_search/3` ranks documents that each contain several embeddings,

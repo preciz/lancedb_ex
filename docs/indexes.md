@@ -236,7 +236,7 @@ They do not accept `:num_bits`. HNSW flat stores unquantized vectors.
 
 `:approx_mode` accepts `:fast`, `:normal`, `:accurate`, or nil. Omission
 or nil uses the SDK's normal mode. This option controls the tradeoff between
-speed and recall for RabitQ. In Lance 13, fast mode also enables ACORN
+speed and recall for RabitQ. In Lance 14, fast mode also enables ACORN
 traversal for prefiltered HNSW searches. Other index types ignore it.
 Refinement is a separate option.
 
@@ -354,10 +354,6 @@ prewarming to finish. It supports scalar, full-text, and vector indexes,
 including indexes on a checked-out snapshot. Missing indexes return an
 error. Prewarming does not build an index or add unindexed rows. Cached
 pages can later be evicted.
-
-Applications retaining live handles can use [TableCache](table-cache.md) to
-schedule multiple indexes in the background, share concurrent warming work,
-and inspect failures without blocking table lookup.
 
 ## Typed vectors and native index jobs
 

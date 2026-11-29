@@ -51,11 +51,14 @@ Build batches directly from rows with an explicit schema:
 1 = Batch.size(input_batch)
 {:ok, %LanceDB.ArrowSchema{} = input_arrow_schema} = Batch.schema(input_batch)
 {:ok, rows} = Batch.to_rows(input_batch)
+{:ok, columns} = Batch.to_columns(input_batch, packed_vectors: true)
 ```
 
 `Batch.size/1` returns a bare row count; `Batch.schema/1` returns the physical
 Arrow description, including metadata. Convert that description with
 `ArrowSchema.to_schema/1` before using it for creation or as a source schema.
+`Batch.to_columns/2` converts directly into columnar maps (`%{column => [values]}`),
+with optional `packed_vectors: true` for native-endian vector binaries.
 See [Arrow batches](writes.md#arrow-batches) for IPC and batch ingestion.
 
 `Query.all/1` reads all results immediately. `Query.stream/2` reads results
@@ -83,12 +86,6 @@ concurrent operations. They do not limit memory for each query.
 Database execution emits telemetry spans. Builders and direct in-memory
 inspection helpers do not. Start and stop events share an operation ID.
 Failures use stable error kinds.
-
-`FTS.prepare/2` and `/3` perform analyzer work and emit `:prepare_fts` spans.
-They return reusable `FTS.Prepared` values for exact/fuzzy query construction.
-`FTS.match/2`, `FTS.term_count/1`, and `FTS.Prepared.terms/1` are pure operations.
-See [query preparation](search.md#preparing-exact-and-fuzzy-terms) for
-analyzer restrictions, input limits, and examples.
 
 ## Quick start
 
@@ -138,11 +135,6 @@ Connections accept `:timeout_ms` and session cache budgets in the third
 argument to `connect/3`. Table opening accepts its own deadline and per-open
 cache budgets. See [table-open controls](tables.md#table-open-controls-and-listing)
 for options, cancellation limits, and `Table.cache_stats/1`.
-
-For application-supervised handle retention and shared background index
-warming, use `LanceDB.TableCache`. Its returned handles work with the usual
-table and query APIs. See [table caching](table-cache.md) for configuration,
-status, eviction and explicit invalidation.
 
 ## Records and search
 
@@ -199,21 +191,17 @@ individual native calls. It has no single span across consumer work.
 Standard span context links start and stop events. An `execution_id`
 associates open, next, and close calls across each enumeration.
 
-Immediate queries also attach `parent_operation_id`. Re-enumeration and
-public calls from callbacks get independent execution IDs. Convenience
-methods enter their canonical span once. Successful events do not include
-records, SQL, credentials, or table handles. Exception metadata can contain
-user data in reasons or stacktraces.
+Immediate queries (`Query.all/1`, `Query.search/3`, etc.) execute directly in a
+single native round-trip and emit one `:query` span. Streamed queries emit
+`:stream_open`, `:stream_next_batch`, and `:stream_close` spans linked by a
+shared `execution_id` per enumeration. Convenience methods enter their
+canonical span once. Successful events do not include records, SQL,
+credentials, or table handles. Exception metadata can contain user data in
+reasons or stacktraces.
 
 Maintenance emits spans for `optimize`, `compact_files`, `cleanup_old_versions`,
 and `optimize_indices`. A standard `optimize` pass emits one public span; its
 internal SDK phases do not emit separate operation spans.
-
-The optional table cache emits operation spans for `cache_connection`, `cache_fetch`,
-`cache_prewarm`, `cache_status`, and its `cache_connect`, `cache_open`, and
-`cache_warm` workers. Worker metadata includes `cache_id`, `table_name`,
-`generation`, and `index_names`. It also emits per-index completion/failure and
-entry eviction events; see [cache telemetry](table-cache.md#telemetry).
 
 For per-session index and metadata cache counters, use
 `LanceDB.Table.cache_stats/1`. It requires no metrics recorder and reports the

@@ -87,8 +87,7 @@ reason}`.
 
 Set `disable_scoring_autoprojection: true` to omit the automatic score from
 the final result, or explicitly name it in `:columns` to keep it. This applies
-to both full-text and hybrid queries, including custom rerankers. Internal
-channel scores remain available to rerankers. See
+to both full-text and hybrid queries. See
 [automatic scoring columns](queries.md#automatic-scoring-columns) for
 projection, streaming, and schema behavior.
 
@@ -126,76 +125,15 @@ matches = Query.stream(hybrid_query, batch_size: 64)
 
 Both branches retain the base query's filter and selected columns. Builders
 validate options without accessing storage. `Query.options/2` merges controls
-for the selected source, including `:reranker` and `:normalize` for hybrid
-queries. For computed projections, replace the base's `Query.select/2` call
+for the selected source, including `:rrf_k` for hybrid queries. For computed
+projections, replace the base's `Query.select/2` call
 with `Query.select_as/2`. Use `Query.order_by/2` for explicit ordering.
 `Query.all/1`, row and batch streams, and diagnostics use the same query value.
 See [query builders](queries.md#building-reusable-queries)
 for all selectors and modifiers, including vector, batch, multivector, and direct
 retrieval sources.
 
-## Custom hybrid ranking and ordering
-
-Hybrid search accepts `reranker: :rrf` by default. It also accepts a
-two-argument Elixir function or a module that implements `LanceDB.Reranker`. A callback receives vector candidates and text candidates as lists of
-maps. Both lists include `"_rowid"` and the requested columns or computed
-projections. Vector rows have `"_distance"`. Text rows have `"_score"`.
-
-`normalize: :score` normalizes each channel's scores directly. This is the
-default. `normalize: :rank` first replaces scores with ranks, including tied
-ranks. It then normalizes those ranks. Smaller distances stay better. Larger
-text scores stay better.
-
-This uses the current SDK's float32 normalization, including its handling of
-almost constant scores. Candidate row order stays unchanged. RRF uses row
-positions, so this option does not change RRF results.
-
-For example, combine normalized vector similarity and text relevance:
-
-```elixir
-weighted = fn vector_rows, text_rows ->
-  scores = Map.new(vector_rows, fn row ->
-    {row["_rowid"], 0.7 * (1 - row["_distance"])}
-  end)
-
-  scores = Enum.reduce(text_rows, scores, fn row, scores ->
-    contribution = 0.3 * row["_score"]
-    Map.update(scores, row["_rowid"], contribution, &(&1 + contribution))
-  end)
-
-  scores
-  |> Enum.map(fn {id, score} -> %{_rowid: id, _relevance_score: score} end)
-  |> Enum.sort_by(&{-&1._relevance_score, &1._rowid})
-end
-
-{:ok, rows} = LanceDB.Query.hybrid_search(table, vector, "elixir",
-  reranker: weighted,
-  normalize: :score,
-  limit: 20
-)
-```
-
-Return scored row-ID maps directly or as `{:ok, maps}`. `{:error, reason}`
-becomes a query error. IDs must come from either input channel. Each ID can
-occur at most once in output. Scores must be finite numbers that float32 can
-represent. The operation ignores additional map fields.
-
-Original candidate data supplies result rows. A callback can remove
-candidates or return an empty list. The result keeps callback order unless
-you set `order_by`. Results include `_relevance_score`. Final results
-include `_rowid` only with `with_row_id:
-true`.
-
-Callbacks run in a separate process. Callback failures become error tuples.
-The query timeout includes candidate collection, callback execution, and
-final processing. A timeout or caller termination cancels a running
-callback. `:rrf_k` applies only to `:rrf`. It cannot be combined with a
-custom reranker.
-
-Plan and schema inspection do not call callbacks. Analysis executes the
-callback and reports the final row count.
-
-### Ordering and null placement
+## Ordering and null placement
 
 `order_by` works with scans, vector searches, full-text searches, hybrid
 searches, and their streams. Vector searches include batch and multivector
@@ -221,20 +159,16 @@ unique final key to resolve ties consistently.
 Searches fetch up to `limit + offset` candidates before ordering and
 pagination. Ordering cannot find rows outside that candidate set. Batch
 searches apply this rule separately to each query vector. Hybrid channels
-first keep their own relevance order. Fusion or the custom callback then
-runs. Next, `order_by` sorts the combined results.
+first keep their own relevance order, RRF fusion combines them, and then
+`order_by` sorts the combined results.
 
 Finally, the query applies offset and limit. A different candidate count can
 change rankings and page contents.
 
-Hybrid streams collect both candidate sets before they return results. A
-custom callback runs once when the caller reads the stream. A new stream
-read calls it again. Final results stay in a native cursor. Elixir receives
-batches with row counts limited by `batch_size`. Each channel still uses up
-to `limit + offset` candidates.
-
-Schema inspection and explain plans stay available. Invalid callback results
-raise `LanceDB.Error` when the caller reads the stream.
+Hybrid streams collect both candidate sets before they return results. Final
+results stay in a native cursor. Elixir receives batches with row counts
+limited by `batch_size`. Each channel still uses up to `limit + offset`
+candidates.
 
 ## Structured full-text queries
 
@@ -308,7 +242,7 @@ Fuzzy matching uses simple query tokenization in this SDK. This can differ
 from the index's configured normalization. `:prefix_length` limits leading
 Unicode code points. The package does not expose automatic fuzziness.
 
-LanceDB 0.40.0 still treats that setting as exact matching at its public query
+LanceDB 0.41.0 still treats that setting as exact matching at its public query
 planning boundary. Set edit distances and
 expansion limits explicitly.
 
@@ -359,10 +293,8 @@ element hits are not guaranteed to have coordinate order.
 `FTS.phrase/2` accepts the same granularity option. Boolean and boost queries
 combine hits by their parent row and element coordinates: all leaves must
 target the same final text field and resolve to the same granularity.
-Prepared matches propagate the option to every generated exact/fuzzy leaf.
-Saved analyzer preparation accepts the public nested field path or index name.
-`FTS.multi_match/3` and hybrid search require row granularity; hybrid RRF and
-custom rerankers reject element hits before candidate execution.
+`FTS.multi_match/3` and hybrid search require row granularity; hybrid RRF
+rejects element hits before candidate execution.
 
 New indexes default to `:row`. Omitting the setting on a query preserves SDK
 inference: a unique indexed granularity determines the search, including scans
@@ -377,94 +309,6 @@ The usual index lifecycle applies, including reusable definitions, asynchronous
 creation, readiness waiting, and optimization after writes. `fast_search: true`
 excludes unindexed fragments. Fuzzy queries retain the existing vocabulary
 limitations described above.
-
-## Preparing exact and fuzzy terms
-
-`FTS.prepare/2` and `/3` analyze plain text once and return a reusable
-`LanceDB.FTS.Prepared` value. Preparation uses either an explicit analyzer or
-an index's saved settings. This is useful because exact queries use the index
-analyzer, while positive fuzzy distances use basic tokenization: raw uppercase,
-accented, or unstemmed text can fail fuzzy matches even when it matches exactly.
-
-```elixir
-alias LanceDB.{FTS, Query}
-
-# Supply exactly one saved-analyzer selector: :column or :index.
-{:ok, prepared} = FTS.prepare(table, "INTERSPRT NÜRNBRG", column: :text)
-
-if FTS.term_count(prepared) > 0 do
-  query =
-    FTS.match(prepared,
-      column: :text,
-      operator: :and,
-      fuzziness: {:length, 5, 9},
-      exact_numbers: true,
-      exact_boost: 2,
-      max_expansions: 50
-    )
-
-  {:ok, rows} = Query.full_text_search(table, query)
-end
-
-# No database access is needed with explicit analyzer settings.
-{:ok, prepared} =
-  FTS.prepare("INTERSPRT NÜRNBRG",
-    analyzer: [language: "German", remove_stop_words: false],
-    max_bytes: 2048,
-    max_terms: 32
-  )
-
-LanceDB.FTS.Prepared.terms(prepared)
-# [%{analyzed: "intersprt", originals: ["INTERSPRT"]},
-#  %{analyzed: "nurnbrg", originals: ["NÜRNBRG"]}]
-```
-
-For each distinct analyzed term, the builder combines an exact clause using
-its first original spelling with a fuzzy clause using its analyzed form. With
-AND, each term must match one of its own alternatives. With OR, any term may
-match. A zero distance creates only the exact clause. The result is an ordinary
-`FTS` query, usable in Boolean queries, hybrid search, and reusable query plans.
-The same preparation can build either operator without further tokenization.
-
-| Prepared match option | Behavior |
-| --- | --- |
-| `:fuzziness` | Defaults to 0. Accepts fixed 0, 1, or 2, or `{:length, one, two}` with `0 < one < two`. |
-| `{:length, 5, 9}` | Analyzed terms below 5 Unicode graphemes stay exact; lengths 5–8 allow one edit; lengths 9 and above allow two. Length is measured after normalization, including stemming. |
-| `:exact_numbers` | Defaults to true. Terms consisting entirely of Unicode decimal digits stay exact, including numbers beside punctuation. |
-| `:exact_boost` | Defaults to 1. A positive multiplier applied to `:boost` for exact clauses. It expresses a scoring preference and does not guarantee all exact results rank first. |
-| `:max_expansions` | Defaults to 50 and bounds vocabulary expansion separately for each fuzzy term. |
-| `:prefix_length` | Defaults to 0 and counts leading Unicode code points of the analyzed fuzzy term. |
-
-The other match options retain their usual meanings. Prepared-only options
-are rejected for string-based `FTS.match/2` calls, whose behavior is unchanged.
-Applications retain control over result filtering, ranking thresholds, and
-fallback searches. Fuzzy expansion still depends on the indexed vocabulary
-and may miss terms occurring only in unindexed rows. Exact alternatives can
-match those rows.
-
-Preparation supports plain-text documents with `tokenizer: :simple` and its
-case, accent, stemming, stop-word, and token-length filters. It rejects code,
-n-gram, raw, whitespace, and JSON analyzers. Unsupported explicit settings
-raise `ArgumentError`; unsupported saved settings return `Error.kind == :unsupported`.
-If normalization produces a term that basic fuzzy tokenization would split,
-preparation also returns `:unsupported` rather than changing its meaning.
-
-The native analyzer's byte offsets associate each retained term with its
-original spelling. Stop-word and long-token removal omit terms. Repeated
-analyzed terms become one query term while retaining their distinct original
-spellings. They do not inflate scores. Empty, blank, punctuation-only, or fully
-filtered text produces an empty preparation; matching it raises `ArgumentError`.
-
-`:max_bytes` defaults to 2048 input bytes and `:max_terms` defaults to 32 distinct
-retained analyzed terms. Limits are inclusive; nil disables either limit.
-Invalid UTF-8, invalid options, and exceeded limits raise `ArgumentError`.
-Native analyzer and storage failures return `LanceDB.Error`.
-
-Saved preparation accepts the same index/column selectors as `Tokenizer.tokenize/3`,
-including snapshots, and preserves missing, ambiguous, and non-FTS index errors.
-It retains no table handle and does not bind the query column. Use it with an
-index having the same settings. After changing an analyzer, prepare the text
-again; query construction performs no storage access or settings validation.
 
 ## Token inspection
 

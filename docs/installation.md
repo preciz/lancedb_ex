@@ -48,13 +48,12 @@ mix deps.get
 mix compile
 ```
 
-A URL override is not necessary. Direct database operations need no supervision
-tree entry. Applications using the optional [table cache](table-cache.md)
-supervise that component themselves.
+A URL override is not necessary. Database operations need no supervision tree
+entry.
 The Hex package and OTP application use the name `lancedb_ex`.
 [native-build.exs](https://github.com/preciz/lancedb_ex/blob/main/native-build.exs) records the native build ID, exact source revision, and
-default artifact URL. The Elixir package version is `0.5.1`, and the
-package uses SDK `0.40.0`. These versions do not identify the
+default artifact URL. The Elixir package version is `0.5.1`, and development
+source pins SDK `0.41.0` (Lance `14.0.2`). These versions do not identify the
 wrapper binary. Each native build has the SemVer version
 `0.0.0+<full-source-revision>`.
 
@@ -69,7 +68,9 @@ The selected native build is
 [`0.0.0+cb917f97b7878c5350f6da695b8c94e5b3a9f75c`](https://github.com/preciz/lancedb_ex/releases/tag/native-cb917f97b7878c5350f6da695b8c94e5b3a9f75c).
 Its exact source revision is
 [`cb917f97b7878c5350f6da695b8c94e5b3a9f75c`](https://github.com/preciz/lancedb_ex/commit/cb917f97b7878c5350f6da695b8c94e5b3a9f75c).
-It uses SDK `0.40.0` and NIF ABI `2.15`.
+It uses SDK `0.40.0` and NIF ABI `2.15` (for the published `v0.5.1` release;
+unreleased source on `main` pins SDK `0.41.0` and requires `LANCEDB_BUILD=true`
+until replacement native builds are published and selected).
 The binaries include Rustls `0.23.46` and ChaCha20 `0.10.2`.
 
 All three targets passed their Rust and Elixir tests, including computed-column

@@ -14,7 +14,7 @@ Rustler and RustlerPrecompiled are dependencies for compilation. An application
 release does not start them.
 The first source build can take a long time and use much disk space.
 
-Use the committed Cargo lockfile and the SDK version `=0.40.0`.
+Use the committed Cargo lockfile and the SDK version `=0.41.0`.
 
 Source CI and the native build workflow run `cargo audit` against the committed
 lockfile and the current RustSec advisory database before compiling. Install
@@ -100,13 +100,8 @@ Its `PATH` contains neither GitHub CLI nor Rust tools. The consumer has no
 GitHub credentials. It downloads from the default URL, checks the checksum, and
 loads the NIF. It then connects with initial cache budgets and a deadline,
 writes a small table, reopens it with a deadline, inspects cache statistics,
-and executes a vector query. It creates two FTS indexes and starts an
-application supervisor with a named `TableCache` child. Background warming
-must complete for both indexes within ten seconds after fetch; failures stop
-the check immediately. Repeated fetching must return the retained handle, and
-the first multi-column FTS query must reuse its warmed session cache, verified
-by resident entries and increased index hits. The supervisor is stopped before
-the temporary database is removed.
+executes a vector query, builds an FTS index, runs standard optimization, and
+verifies an FTS query before removing the temporary database.
 
 The checks include unsupported targets, unavailable downloads, incorrect
 checksums, and missing manifests. These failures must not start Rust. The

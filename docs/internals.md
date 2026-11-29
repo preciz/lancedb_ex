@@ -16,69 +16,56 @@ boundaries when you change the code:
 | Public Elixir modules | Check API arguments and create one operation span. |
 | `Options` | Share argument checks for names, versions, and metadata. |
 | `Execution` | Convert failures to `Error`. Call the operation's decoder for write results. |
-| `Backend` and its codecs | Extract resource handles, encode requests, and wrap native resources. |
+| `Backend` and `Native` | Direct static NIF dispatch, handle extraction, request encoding, and resource wrapping. |
 | `Query.Definition`, `Controls`, and `Request` | Keep semantic controls, check combinations, and create an execution plan. |
-| `Query.Executor` | Use the same Arrow cursor for immediate and streaming reads. Keep callbacks in BEAM. |
-| `FTS`, `FTS.Prepared`, and `FTS.Preparation` | Build ordinary query clauses, retain analyzed/source term associations, and validate explicit or saved preparation requests. |
-| Native `fts/preparation.rs` | Pair simple-analyzer output with source byte offsets and stop early on distinct-term limits. Reject unsupported analyzers instead of guessing token alignment. |
-| `Creation`, `Write`, `SchemaEvolution`, and `Ingestion` | Share source consumption, row and batch transport, and writer cleanup. |
-| Native `batch/validation` and `ingestion/worker` | Compile value checks, validate destination fields and reachable Arrow values, and maintain one bounded producer/commit lifecycle. |
+| `Query.Executor` | Execute single-shot queries (`query_all`), diagnostics, and streaming Arrow cursors. |
+| `FTS` | Build full-text query clauses and validate analyzer/tokenizer requests. |
+| `Creation`, `Write`, `SchemaEvolution`, and `Ingestion` | Share source consumption, single-batch fast paths, row/batch transport, and writer cleanup. |
+| Native `term_codec` | Direct Arrow <-> BEAM term codecs for rows, columnar output, and `{:binary, bytes}` packed vectors. |
+| Native `batch/validation` and `ingestion/worker` | Compile value checks, validate external Arrow batches, and maintain one bounded producer/commit lifecycle. |
 | `Schema`, `ArrowSchema`, and native `StorageSchema` | Separate logical definitions, physical output, and checks for stored fields. |
-| `TableCache` | Coordinate shared requests, supervised tasks, caller monitors, replies, telemetry, and rejection of stale task results. |
-| `TableCache.Entries` | Define entry reservation, request accounting, recency, eviction selection, and idle expiry without process effects. |
-| `TableCache.Options` and `TableCache.Worker` | Validate fixed instance settings and perform connection, open, and warming work outside the coordinator. |
-| Native `outcome.rs` and `wire.rs` | Define engine results and encode them for BEAM. |
+| Native `outcome.rs` and `wire.rs` | Define engine results and encode them for BEAM using pre-interned static atoms. |
 | Native compatibility modules | Keep SDK workarounds separate from the public API. |
 
 Public builders reject unknown options. Native code checks record values
 against the schema. Native query request decoding can ignore unknown fields.
 Keep public option checks in the builders.
 
-Row input uses direct BEAM terms. Native decoding creates owned values
-before background work starts. Small schema and query descriptions use JSON.
-`Batch.to_rows/1` converts Arrow output through JSON. Native codec tests
-check JSON round trips.
+Both row input and row/columnar output convert directly between BEAM terms and
+Arrow `RecordBatch`es in `term_codec` without JSON text or hex-encoding
+round-trips. Direct row decoding validates schema types, ranges, UTF-8,
+temporal bounds, unique map keys, and 64-level nesting depth in one pass,
+skipping redundant re-validation before sending to the ingestion worker.
+Small schema and query control requests use JSON.
 
 A batch slice can keep its parent buffers. The `batch_size` option limits
 returned rows. It does not limit memory use. Arrow IPC import and export
-allocate memory. Native batch transfer avoids row conversion.
+allocate memory. Native batch transfer avoids row conversion, and single-batch
+`Table.add/3` with `Source.batches([batch])` commits in a single native
+round-trip.
 
-The native writer compiles a validation plan once from its destination schema.
-All producer formats pass through that writer, which checks field compatibility
-and validates reachable Arrow values before sending a batch to the SDK. Scalar
-checks operate on physical buffers; recursive checks respect slices and null
-parents. Calendar and time bounds share the row-normalization rules. Map-key
-canonicalization is separate from recursive traversal. IPC import remains a
-structural check, allowing inspection and export of external Arrow data.
-Row conversion uses the same recursive traversal to guard JSONB payloads before
+For externally supplied Arrow batches (such as IPC imports), the native writer
+compiles a validation plan once from its destination schema, checks field
+compatibility, and validates reachable Arrow values before sending to the SDK.
+Scalar checks operate on physical buffers; recursive checks respect slices and
+null parents. Calendar and time bounds share the row-normalization rules.
+Map-key canonicalization is separate from recursive traversal. IPC import
+remains a structural check, allowing inspection and export of external Arrow
+data. Direct output encoding validates reachable Lance JSONB payloads before
 the SDK decoder reads them, including IPC imports and existing datasets.
 
 Each snapshot needs a separate SDK table and dataset view. An `Arc` or SDK
 table clone shares its view. The shared Tokio runtime executes native
-operations. Direct APIs create no process for each table and use no
-connection pool. An optional application-supervised `TableCache` owns one
-coordinator and a linked task supervisor. Its bounded tasks perform storage
-work; returned handles go directly to the ordinary query APIs.
+operations. Operations create no process for each table and use no connection
+pool.
 
-Each cache entry has a fresh generation reference. Task results apply only to
-the matching generation, so invalidation and eviction cannot be undone by a
-late open or warmer. Active work remains counted until it settles, even if its
-entry is discarded. Caller monitors and fetch timeouts remove waiters without
-cancelling a shared open. Pending fetches protect their entries from eviction.
-
-Warming pins an independent snapshot sharing the retained handle's session.
-The completion key combines the table version and the SDK's first index segment
-UUID. A first-segment UUID alone misses appended index segments; the SDK's
-`index_version` describes its storage format. Rechecking the live version after
-warming rejects observed concurrent changes. Detection follows the configured
-read-consistency interval. No completion record promises cache residency.
-
-One-shot reads use monitored Tokio tasks. Admission happens before spawning;
-operations with deadlines retain one budget across preparation and execution.
-Reference-tagged replies preserve the synchronous Elixir API without retaining
-a BEAM scheduler. Timeout, caller death, and caught task panics drop the read
-future and release its permit before replying. SDK tasks spawned separately can
-outlive that future.
+One-shot reads (including `Query.all/1`) use monitored Tokio tasks. Admission
+happens before spawning; operations with deadlines retain one budget across
+preparation and execution. Reference-tagged replies preserve the synchronous
+Elixir API without retaining a BEAM scheduler, and `query_all` encodes Arrow
+result batches directly into the reply's owned BEAM environment. Timeout,
+caller death, and caught task panics drop the read future and release its
+permit before replying. SDK tasks spawned separately can outlive that future.
 
 All SDK waits run outside BEAM schedulers, including metadata inspection, query
 planning and counts, blobs, index construction, maintenance, and writes.
@@ -116,7 +103,7 @@ contract changes.
 
 ## SDK compatibility
 
-These adapters support LanceDB 0.40.0 and Lance 13. Review them when you
+These adapters support LanceDB 0.41.0 and Lance 14.0.2. Review them when you
 upgrade the SDK. Remove an adapter only after its regression tests pass
 without it. Paths in this table are relative to `native/lancedb_nif/src/`,
 except for Elixir builders.
@@ -134,21 +121,11 @@ except for Elixir builders.
 | `projection.rs` | Ordering can need columns that projection hides. Constant expressions also need physical input. Projection and ranking tests cover these cases. | The SDK planner handles these projections directly. |
 | `diagnostics.rs` | Query analysis can ignore result stream errors. Diagnostics tests check execution failures. | SDK analysis returns all result stream failures. |
 | `fts.rs` and Elixir FTS builders | Multi-match serialization does not include the operator. Default column selection misses negative leaves. FTS and tokenizer tests cover these cases. | SDK queries keep operators and select every leaf safely. |
-| `fts/preparation.rs` and Elixir prepared matches | Positive fuzzy distances use basic tokenization instead of index normalization. Retain original terms for exact clauses and analyzed terms for fuzzy alternatives. Prepared FTS tests cover case, accents, stemming, alignment, budgets, and Unicode policies. | Explicit fuzzy execution uses the saved analyzer consistently; the optional preparation API still provides reusable term inspection and composition. |
 | `value.rs` | Nested literals need array functions and explicit child casts. Struct literals cannot target required children. Nested update tests check exact values and unsupported errors. | Native literal updates keep types, names, nullability, and timestamps directly. |
 | `cloning.rs` | The SDK loses storage overrides when opening a clone, and Lance's `Dataset::shallow_clone` commits with the source dataset's object store instead of resolving the destination store. Native, branch, and S3 clone tests check cross-bucket target stores and saved connection options. | SDK cloning commits to the target store and keeps the connection configuration. |
 | `creation.rs` and `table_open.rs` | Local SDK connections discard inherited storage options for remote locations. S3 tests cover creation formats, empty tables, and overrides. | Local connections keep inherited options for all location overrides. |
-| `query/vector_input.rs` | SDK builders can convert vectors to float32. Document multivector search supports only float32. Vector tests check float64 precision and Hamming input. | SDK builders keep vector types, including multivector types. |
-| `compat/vector_query.rs` | SDK 0.40 batch planning assumes float32 queries and panics for typed float16/float64 input. Plan these batches as independent typed searches; keep shared scans for float32. Vector tests cover precision, offsets, streams and diagnostics. | SDK batch planning supports each stored floating type without coercion or a panic. |
-| `compat/ngram.rs` | A `contains` needle that produces no trigram can silently lose matches once an n-gram index exists. Use the equivalent null-preserving `strpos(...) > 0` for untokenizable literals and computed needles; retain useful literal index searches. SQL tokens preserve strings, quoted names and comments. N-gram tests cover Unicode, punctuation, computed needles, reads and filtered writes. | The SDK planner falls back to a full recheck for every needle that produces no usable tokens. |
-| `compat/computed.rs` | SQL refresh zips evaluated and stored container arrays using exact child types. Nested metadata edits on computed containers or their inputs change those types and can make a later refresh fail. Reject those edits before committing; allow top-level user metadata. Computed-column tests cover struct expressions, identity projections, blocked edits, and subsequent input refreshes. | Refresh aligns evaluated child metadata with the stored type; allow the nested metadata edits and verify recomputation succeeds. |
+| `query/vector_input.rs` and `compat/vector_query.rs` | SDK 0.41's `VectorQuery::add_query_vector` rejects non-Float32 vectors and batch planning panics for typed float16/float64 input. Substitute the exact typed query arrays at plan time and plan non-float32 batches as independent typed searches; keep shared scans for float32. Vector tests cover float16/float64 precision, uint8 Hamming, offsets, streams, hybrid, and diagnostics. | SDK vector and batch planning preserve every stored vector element type without coercion or a panic. |
 | `ingestion/worker.rs` and bulk readers | Cancellation needs an input error and a wait for execution. Repeated input requests after EOF must still return EOF. Backfills must await source EOF. Native worker and ingestion tests cover these cases. | The SDK guarantees cancellation without separate commits and equivalent source termination. |
-
-LanceDB 0.40.0's job implementation references `Error::Http` without guarding it
-with the `remote` feature. The native crate enables that feature to compile the
-published SDK; this does not add a supported Cloud API to the Elixir package.
-Remove the feature after [upstream issue #4142](https://github.com/lancedb/lancedb/issues/4142)
-is fixed and the embedded build passes without it.
 
 FTS boost subtraction, phrase positions, and explicit fuzzy distance follow
 SDK behavior. Blob query results stay descriptors. Callers must fetch
