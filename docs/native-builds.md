@@ -225,8 +225,8 @@ After all checks pass, tag and push the package source, then run the release
 script from that checkout:
 
 ```sh
-git tag -a v0.5.1 -m "Release v0.5.1"
-git push origin main v0.5.1
+git tag -a v0.6.0 -m "Release v0.6.0"
+git push origin main v0.6.0
 elixir scripts/release.exs
 ```
 

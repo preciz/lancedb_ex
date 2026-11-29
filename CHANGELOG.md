@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (Unreleased)
 
 Pending immutable native builds for LanceDB 0.41.0. Source checkouts require
 `LANCEDB_BUILD=true` until replacement precompiled native manifests are
@@ -20,6 +20,9 @@ published and selected.
   emitting native-endian vector binaries) and `{:binary, bytes}` packed
   native-endian vector input across `Batch.from_rows/2`, `Table.add/3`, and
   vector/batch/hybrid/Hamming queries.
+- Paired throughput benchmark (`benchmarks/throughput.exs`) documenting 10×–106×
+  batch codec speedups, 12.8× `Query.all/1` (100 rows) speedup, and 7.8×
+  row-write speedup versus `v0.5.1`.
 
 ### Changed
 
@@ -28,10 +31,10 @@ published and selected.
   and the `compat/ngram.rs` SQL rewrite workaround (fixed in Lance 14.0.2).
   Support 0.41.0's 4-field blob storage layout alongside legacy 2-field tables.
 - Simplify the internal native/backend NIF dispatch layer to direct static calls
-  (removing `apply/3` indirection) and use pre-interned static atoms in
-  `wire.rs`.
+  (removing `apply/3` indirection), retire the legacy Elixir record-staging
+  module, and use pre-interned static atoms in `wire.rs`.
 
-### Removed
+### Removed (Breaking)
 
 - Remove upstream-experimental SQL computed columns and refresh jobs
   (`SchemaEvolution.add_computed_columns/2`, `Table.write_schema/1`,
@@ -43,6 +46,21 @@ published and selected.
   custom Elixir hybrid reranker callbacks (`LanceDB.Reranker`, `:reranker`,
   `:normalize` — native RRF via `:rrf_k` remains), and legacy capability-gating
   test probes.
+
+### Migration from 0.5.1
+
+- **`TableCache`**: Retain a `LanceDB.Connection` (configured with
+  `:index_cache_size_bytes` and `:metadata_cache_size_bytes`) in your
+  application state, open tables with `Connection.open_table/3`, and warm
+  indexes explicitly with `Index.prewarm/2`.
+- **`FTS.prepare/2-3`**: Tokenize text with `Tokenizer.tokenize/2-3` and compose
+  clauses with `FTS.match/2` and `FTS.boolean/1`.
+- **Custom hybrid rerankers (`:reranker` / `:normalize`)**: Use native RRF via
+  `:rrf_k`, or run `Query.search/3` and `Query.full_text_search/3` with
+  `with_row_id: true` and fuse results in Elixir.
+- **SQL computed columns**: Use `SchemaEvolution.add_columns/2` or
+  `SchemaEvolution.backfill_columns/3` for materialized derived columns and
+  `Table.schema/1` for table schemas.
 
 ## 0.5.1
 
