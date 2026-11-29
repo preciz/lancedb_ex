@@ -301,9 +301,10 @@ pub(crate) fn project(
         .iter()
         .map(|index| batch.column(*index).clone())
         .collect();
-    RecordBatch::try_new(
+    RecordBatch::try_new_with_options(
         Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())),
         arrays,
+        &arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.num_rows())),
     )
     .map_err(Failure::from_error)
 }

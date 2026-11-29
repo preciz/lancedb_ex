@@ -212,6 +212,22 @@ defmodule LanceDB.ScoringProjectionTest do
              )
   end
 
+  test "hybrid search succeeds when final projection has zero columns", %{table: table} do
+    query =
+      Query.new(table, {:hybrid, [0, 0], "needle"},
+        text_column: :text,
+        columns: [:_rowid],
+        with_row_id: false,
+        disable_scoring_autoprojection: true,
+        limit: 2
+      )
+
+    assert {:ok, rows} = Query.all(query)
+    assert length(rows) == 2
+    assert Enum.all?(rows, &(&1 == %{}))
+    assert_output(query, rows)
+  end
+
   defp searches(table) do
     [
       {Query.new(table, {:vector, [0, 0]}, limit: 3), "_distance"},
