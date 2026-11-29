@@ -60,14 +60,16 @@ async fn ingest_open_impl(
     let options = Options::parse(&options)?;
     table.ensure_mutable()?;
     let schema = table.table.schema().await.map_err(Failure::from_error)?;
-    let worker = Writer::spawn_operation(schema.clone(), move |stream, count| async move {
-        let _permit = permit;
-        let version = ingestion::execute(&table.table, stream, options, progress).await?;
-        Ok(WriteOutput::Add(ingestion::WriteResult {
-            inserted: count.load(std::sync::atomic::Ordering::Relaxed),
-            version,
-        }))
-    })?;
+    let legacy = crate::compat::storage::is_legacy_table(&table.table).await?;
+    let worker =
+        Writer::spawn_operation(schema.clone(), legacy, move |stream, count| async move {
+            let _permit = permit;
+            let version = ingestion::execute(&table.table, stream, options, progress).await?;
+            Ok(WriteOutput::Add(ingestion::WriteResult {
+                inserted: count.load(std::sync::atomic::Ordering::Relaxed),
+                version,
+            }))
+        })?;
     WriterResource::start(owner, schema, worker)
 }
 
@@ -146,6 +148,9 @@ fn ingest_add_batch(
         let batch = crate::compat::json::mask_unreachable(&batch.batch)?;
         let batch = lance_arrow::json::convert_json_columns(&batch).map_err(Failure::from_error)?;
         crate::batch::validation::Validation::prepare(schema)?.validate(&batch)?;
+        if crate::compat::storage::is_legacy_table(&table.table).await? {
+            crate::compat::storage::validate_legacy_nulls(&batch)?;
+        }
         let inserted = batch.num_rows();
         let version = ingestion::execute(&table.table, batch, options, progress).await?;
         Ok(WriteOutput::Add(ingestion::WriteResult {

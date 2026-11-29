@@ -93,6 +93,13 @@ impl CreateOptions {
 }
 
 impl PreparedCreation {
+    pub(crate) fn is_legacy(&self) -> bool {
+        self.storage_options
+            .as_ref()
+            .and_then(|opts| opts.get("new_table_data_storage_version"))
+            .is_some_and(|version| crate::compat::storage::is_legacy_version_str(version))
+    }
+
     pub(crate) async fn create<T: Scannable + 'static>(
         self,
         conn: &Connection,

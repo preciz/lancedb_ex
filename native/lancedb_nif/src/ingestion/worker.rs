@@ -30,6 +30,7 @@ enum InputState {
 
 pub(crate) struct Writer<T = WriteResult> {
     validation: crate::batch::validation::Validation,
+    legacy_storage: bool,
     input: mpsc::Sender<Input>,
     state: Mutex<InputState>,
     cancel: watch::Sender<bool>,
@@ -43,7 +44,7 @@ impl Writer {
         F: FnOnce(SendableRecordBatchStream) -> Fut + Send + 'static,
         Fut: Future<Output = Result<u64, Failure>> + Send + 'static,
     {
-        Writer::spawn_operation(schema, move |stream, count| async move {
+        Writer::spawn_operation(schema, false, move |stream, count| async move {
             execute(stream).await.map(|version| WriteResult {
                 inserted: count.load(Ordering::Relaxed),
                 version,
@@ -53,7 +54,11 @@ impl Writer {
 }
 
 impl<T: Clone + Send + Sync + 'static> Writer<T> {
-    pub(crate) fn spawn_operation<F, Fut>(schema: SchemaRef, execute: F) -> Outcome<Self>
+    pub(crate) fn spawn_operation<F, Fut>(
+        schema: SchemaRef,
+        legacy_storage: bool,
+        execute: F,
+    ) -> Outcome<Self>
     where
         F: FnOnce(SendableRecordBatchStream, Arc<AtomicUsize>) -> Fut + Send + 'static,
         Fut: Future<Output = Outcome<T>> + Send + 'static,
@@ -79,6 +84,7 @@ impl<T: Clone + Send + Sync + 'static> Writer<T> {
         });
         Ok(Self {
             validation,
+            legacy_storage,
             input,
             state: Mutex::new(InputState::Open),
             cancel,
@@ -97,6 +103,9 @@ impl<T: Clone + Send + Sync + 'static> Writer<T> {
     pub(crate) async fn push(&self, batch: RecordBatch) -> Result<(), Failure> {
         self.check_open()?;
         self.validation.validate(&batch)?;
+        if self.legacy_storage {
+            crate::compat::storage::validate_legacy_nulls(&batch)?;
+        }
         let batch = crate::compat::json::mask_unreachable(&batch)?;
         self.send_batch(batch).await
     }
@@ -104,6 +113,9 @@ impl<T: Clone + Send + Sync + 'static> Writer<T> {
     /// Pushes a batch already validated during direct BEAM term decoding.
     pub(crate) async fn push_trusted(&self, batch: RecordBatch) -> Result<(), Failure> {
         self.check_open()?;
+        if self.legacy_storage {
+            crate::compat::storage::validate_legacy_nulls(&batch)?;
+        }
         self.send_batch(batch).await
     }
 

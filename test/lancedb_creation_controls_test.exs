@@ -178,4 +178,92 @@ defmodule LanceDB.CreationControlsTest do
       assert_raise ArgumentError, fn -> Connection.create_table(:unused, "bad", [], opts) end
     end
   end
+
+  test "legacy storage format rejects nulls that would be silently corrupted while preserving prior state",
+       %{conn: conn} do
+    schema =
+      Schema.new(
+        id: :int64,
+        n: :int64,
+        flag: :boolean,
+        vec: {:vector, 2, :float32},
+        text: :string,
+        raw: :binary
+      )
+
+    # Creating a legacy table with nulls in fixed-width or vector columns is rejected before commit.
+    for bad_row <- [
+          %{id: 1, n: nil, flag: true, vec: [1.0, 2.0], text: "a", raw: <<1>>},
+          %{id: 1, n: 7, flag: nil, vec: [1.0, 2.0], text: "a", raw: <<1>>},
+          %{id: 1, n: 7, flag: true, vec: nil, text: "a", raw: <<1>>}
+        ] do
+      assert {:error, %LanceDB.Error{kind: :unsupported}} =
+               Connection.create_table(conn, "bad_legacy", [bad_row],
+                 schema: schema,
+                 data_storage_version: "legacy"
+               )
+
+      assert {:ok, names} = Connection.table_names(conn)
+      refute "bad_legacy" in names
+    end
+
+    # Legacy tables accept non-null fixed-width/vector values and nullable string/binary columns.
+    initial_row = %{id: 1, n: 42, flag: true, vec: [1.0, 2.0], text: nil, raw: nil}
+
+    assert {:ok, table} =
+             Connection.create_table(conn, "legacy_ok", [initial_row],
+               schema: schema,
+               data_storage_version: "legacy"
+             )
+
+    assert {:ok, version_before} = LanceDB.History.version(table)
+
+    expected_rows = [
+      %{"id" => 1, "n" => 42, "flag" => true, "vec" => [1.0, 2.0], "text" => nil, "raw" => nil}
+    ]
+
+    assert {:ok, ^expected_rows} = Query.query(table)
+
+    bad_append = %{id: 2, n: nil, flag: nil, vec: nil, text: "b", raw: <<2>>}
+
+    # Appending via rows, single-batch fast path, upsert, and literal update all reject nulls
+    # without altering rows or bumping the table version.
+    assert {:error, %LanceDB.Error{kind: :unsupported}} = Table.add(table, [bad_append])
+
+    {:ok, bad_batch} = Batch.from_rows([bad_append], schema)
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} =
+             Table.add(table, Source.batches([bad_batch]))
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} = Table.upsert(table, [bad_append])
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} =
+             Table.update(table, %{n: nil}, filter: "id = 1")
+
+    assert {:ok, ^version_before} = LanceDB.History.version(table)
+    assert {:ok, ^expected_rows} = Query.query(table)
+
+    # Formats 2.0 and 2.2 round-trip all nullable columns as nil.
+    for version <- ["2.0", "2.2"] do
+      name = "v_#{String.replace(version, ".", "_")}_nulls"
+
+      assert {:ok, v2} =
+               Connection.create_table(conn, name, [bad_append],
+                 schema: schema,
+                 data_storage_version: version
+               )
+
+      assert {:ok,
+              [
+                %{
+                  "id" => 2,
+                  "n" => nil,
+                  "flag" => nil,
+                  "vec" => nil,
+                  "text" => "b",
+                  "raw" => <<2>>
+                }
+              ]} = Query.query(v2)
+    end
+  end
 end

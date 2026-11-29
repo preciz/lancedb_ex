@@ -50,7 +50,8 @@ async fn create_stream_open_impl(
     .into_arrow();
     let schema = Arc::new(schema.as_ref().clone().with_metadata(metadata));
     let options = crate::creation::CreateOptions::parse(&mode)?.prepare(&conn.config)?;
-    let worker = Writer::spawn_operation(schema.clone(), move |stream, _| async move {
+    let legacy = options.is_legacy();
+    let worker = Writer::spawn_operation(schema.clone(), legacy, move |stream, _| async move {
         let _permit = permit;
         let table = options
             .create(&conn.conn, name, stream)
@@ -96,7 +97,8 @@ async fn merge_stream_open_impl(
         return Err("Merge keys cannot be empty".into());
     }
     let options = serde_json::from_str(&options).map_err(Failure::from_error)?;
-    let worker = Writer::spawn_operation(schema.clone(), move |stream, _| async move {
+    let legacy = crate::compat::storage::is_legacy_table(&table.table).await?;
+    let worker = Writer::spawn_operation(schema.clone(), legacy, move |stream, _| async move {
         let _permit = permit;
         let merge = crate::write::merge_builder(&table.table, &keys, options);
         let reader = StreamReader::new(stream, keys);
@@ -157,7 +159,8 @@ async fn columns_stream_open_impl(
         .count_rows(None)
         .await
         .map_err(Failure::from_error)?;
-    let worker = Writer::spawn_operation(schema.clone(), move |stream, _| async move {
+    let legacy = crate::compat::storage::is_legacy_dataset(&dataset);
+    let worker = Writer::spawn_operation(schema.clone(), legacy, move |stream, _| async move {
         let _permit = permit;
         let mut stream = checked_columns(stream, expected_rows);
         // Empty datasets may never poll a transform. Validate EOF before commit.

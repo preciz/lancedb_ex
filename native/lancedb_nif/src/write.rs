@@ -16,7 +16,7 @@ enum UpdateValue {
 }
 
 impl UpdateValue {
-    fn expression(self, field: &arrow_schema::Field) -> Result<String, Failure> {
+    fn expression(self, field: &arrow_schema::Field, legacy: bool) -> Result<String, Failure> {
         match self {
             Self::Sql(expression) => Ok(expression),
             Self::Literal(json) => {
@@ -26,6 +26,13 @@ impl UpdateValue {
                     let message = format!("Update value for '{}' {e}", field.name());
                     Failure::from_error(e).context(message)
                 })?;
+                if legacy {
+                    crate::compat::storage::validate_legacy_literal_update(
+                        &value,
+                        field,
+                        field.name(),
+                    )?;
+                }
                 crate::value::sql_literal(&value, field.data_type())
             }
         }
@@ -60,6 +67,7 @@ async fn update_rows_impl(
         .schema()
         .await
         .map_err(Failure::from_error)?;
+    let legacy = crate::compat::storage::is_legacy_table(&table_res.table).await?;
     let mut update = table_res.table.update();
     if let Some(filter) = filter {
         update = update.only_if(filter);
@@ -69,7 +77,7 @@ async fn update_rows_impl(
             .field_with_name(&column)
             .map_err(Failure::from_error)?;
         crate::compat::update::validate(field)?;
-        update = update.column(column, value.expression(field)?);
+        update = update.column(column, value.expression(field, legacy)?);
     }
     update
         .execute()
