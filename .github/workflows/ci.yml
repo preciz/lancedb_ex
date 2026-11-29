@@ -46,7 +46,7 @@ jobs:
             deps
             _build
             target
-          key: ci-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('mix.lock', 'Cargo.lock', '**/Cargo.toml') }}
+          key: ci-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('mix.lock', 'Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
           restore-keys: ci-ubuntu-24.04-${{ runner.arch }}-
       - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - run: mix deps.get
@@ -93,7 +93,7 @@ jobs:
             deps
             _build
             target
-          key: ci-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('mix.lock', 'Cargo.lock', '**/Cargo.toml') }}
+          key: ci-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('mix.lock', 'Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
           restore-keys: ci-ubuntu-24.04-${{ runner.arch }}-
       - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - run: mix deps.get

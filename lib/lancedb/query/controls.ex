@@ -90,7 +90,11 @@ defmodule LanceDB.Query.Controls do
       if elem(source, 0) in [:batch, :multivector], do: elem(source, 1), else: [elem(source, 1)]
 
     if !Enum.all?(vectors, &binary_vector?/1),
-      do: raise(ArgumentError, "binary query vectors require integers from 0 through 255")
+      do:
+        raise(
+          ArgumentError,
+          "binary query vectors require a non-empty {:binary, bytes} tuple or integers from 0 through 255"
+        )
   end
 
   defp validate_representation!(_, _), do: :ok

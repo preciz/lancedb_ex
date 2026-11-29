@@ -11,9 +11,11 @@ defmodule LanceDB.Query do
 
   Both constructors take the table first: `new(table, opts)` builds a scan;
   `new(table, source, opts)` selects an explicit source. Immediate helpers such
-  as `search/3` and `query/2` execute these same query values. Result maps have
-  string keys; operational failures return `LanceDB.Error`, and stream failures
-  raise it during enumeration.
+  as `search/3` and `query/2` execute these same query values. Vector query
+  inputs accept lists of numbers or `{:binary, bytes}` packed native-endian
+  binaries matching the target column's element type. Result maps have string
+  keys; operational failures return `LanceDB.Error`, and stream failures raise
+  it during enumeration.
   """
   @enforce_keys [:table]
   defstruct [:table, :definition]
@@ -147,7 +149,7 @@ defmodule LanceDB.Query do
   @spec analyze(t()) :: LanceDB.result(String.t())
   def analyze(%__MODULE__{} = query), do: execute(query.table, plan(query), :analyze)
 
-  @doc "Returns an ArrowSchema describing the physical output. Convert explicitly with ArrowSchema.to_schema/1 before table creation."
+  @doc "Returns an ArrowSchema describing the physical output. Convert explicitly with `LanceDB.ArrowSchema.to_schema/1` before table creation."
   @spec schema(t()) :: LanceDB.result(LanceDB.ArrowSchema.t())
   def schema(%__MODULE__{} = query), do: execute(query.table, plan(query), :schema)
 

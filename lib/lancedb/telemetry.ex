@@ -2,11 +2,16 @@ defmodule LanceDB.Telemetry do
   @moduledoc """
   Operation timing events and opt-in native storage metrics.
 
-  Public database operations, direct query execution and individual query
+  Public database operations, direct query execution, and individual query
   stream open/next/close calls emit `[:lancedb, :operation, :start | :stop |
-  :exception]`. Metadata includes `:operation`, `:operation_id`, and `:execution_id`. A query enumeration shares its execution ID across open/next/close events; eager queries also provide `:parent_operation_id` on child events. Independent callback operations receive independent IDs; stop metadata includes `:status`
-  (`:ok` or `:error`) and `:error_kind`. Direct query execution also identifies
-  `:query_kind`. Public calls made inside callbacks emit their own spans. Internal adapter calls do not emit spans. Durations use Erlang native time units. Records, SQL,
+  :exception]`. Metadata includes `:operation`, `:operation_id`, and `:execution_id`.
+  Eager queries emit a single `:query` span; streaming queries share one
+  `:execution_id` across `:stream_open`, `:stream_next_batch`, and `:stream_close`.
+  Stop metadata includes `:status` (`:ok` or `:error`) and `:error_kind`. Direct
+  query execution also identifies `:query_kind`. Public calls made inside user
+  callbacks (such as a `LanceDB.SchemaEvolution.backfill_columns/4` mapper) emit
+  their own spans. Internal adapter calls do not emit spans. Durations use Erlang
+  native time units. Records, SQL,
   connection credentials, and table handles are not included. Exception events
   use the standard telemetry exception metadata, which can contain user data in
   the exception reason or stacktrace.

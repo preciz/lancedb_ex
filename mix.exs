@@ -18,10 +18,13 @@ defmodule LanceDB.MixProject do
         main: "readme",
         extras:
           ["README.md", "CHANGELOG.md"] ++
-            Enum.map(Path.wildcard("docs/*.md"), fn
-              "docs/search.md" -> {"docs/search.md", filename: "search-guide"}
-              path -> path
-            end),
+            ("docs/*.md"
+             |> Path.wildcard()
+             |> Enum.sort()
+             |> Enum.map(fn
+               "docs/search.md" -> {"docs/search.md", filename: "search-guide"}
+               path -> path
+             end)),
         source_ref: "v#{@version}"
       ],
       elixirc_paths: elixirc_paths(Mix.env()),

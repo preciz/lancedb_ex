@@ -3,7 +3,7 @@ defmodule LanceDB.Schema do
 
   @moduledoc """
   Reusable schemas contain Field structs, schema metadata, and tagged logical types.
-  Build one with `Schema.new/2`; `LanceDB.Table.schema/1` returns the same representation.
+  Build one with `new/2`; `LanceDB.Table.schema/1` returns the same representation.
   Non-empty lists of field definitions are accepted as creation shorthand.
 
       [id: :int64, text: :string, vector: {:vector, 3}]
@@ -103,12 +103,14 @@ defmodule LanceDB.Schema do
       values. See `LanceDB.JSON` for the value contract. Arrow extension metadata
       is preserved in ArrowSchema and managed by logical JSON fields.
 
-  Binary vectors use uint8 elements: lists of integers from 0 through 255, with
-  dimensions measured in bytes. Their search/index distance must be `:hamming`.
-  Floating vector writes and queries reject values outside the element type's
-  finite range; float16/float32 storage rounds to that type's precision. Float64
-  queries preserve their precision. Batch search supports all four element types;
-  document multivector search remains float32 with the pinned upstream SDK.
+  Binary vectors use uint8 elements: lists of integers from 0 through 255 or
+  `{:binary, bytes}` binaries, with dimensions measured in bytes. Their
+  search/index distance must be `:hamming`. Floating vector writes and queries
+  accept lists of numbers or `{:binary, bytes}` native-endian binaries and
+  reject values outside the element type's finite range; float16/float32 storage
+  rounds to that type's precision. Float64 queries preserve their precision.
+  Batch search supports all four element types; document multivector search
+  remains float32 with the pinned upstream SDK.
 
   Arrow batches may describe custom vector item fields using
   `{:vector, dimension, %LanceDB.Field{type: :float32}}`. Table creation/evolution

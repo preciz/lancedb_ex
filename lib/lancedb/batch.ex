@@ -4,7 +4,7 @@ defmodule LanceDB.Batch do
   @moduledoc """
   An immutable native Arrow record batch. Batches may be shared between processes.
 
-  `Query.stream_batches/2` and `Table.add/3` with `Source.batches/2` transfer compatible batches without row
+  `LanceDB.Query.stream_batches/2` and `LanceDB.Table.add/3` with `LanceDB.Source.batches/2` transfer compatible batches without row
   serialization. Conversion to Elixir maps is explicit through `to_rows/1` or columnar `to_columns/2`.
   Retaining a batch retains its Arrow buffers, including buffers shared by slices.
 
@@ -59,9 +59,11 @@ defmodule LanceDB.Batch do
   @doc """
   Converts the batch into a columnar map (`%{column_name => [values]}`).
 
-  Pass `packed_vectors: true` to emit non-null vector columns as packed
-  native-endian binaries instead of lists of numbers, suitable for zero-copy
-  ingestion into `Nx.from_binary/2` or re-insertion.
+  Pass `packed_vectors: true` to emit each non-null vector element as a packed
+  native-endian binary (`[<<...>> | nil]`) instead of a list of numbers, suitable
+  for zero-copy ingestion into `Nx.from_binary/2`. To re-insert packed vectors
+  through `from_columns/2` or `from_rows/2`, wrap each vector (or a concatenated
+  non-null column buffer) in a `{:binary, bytes}` tuple.
   """
   @spec to_columns(t(), keyword()) :: LanceDB.result(%{String.t() => [term()]})
   def to_columns(%__MODULE__{} = batch, opts \\ []) do

@@ -6,13 +6,12 @@ defmodule LanceDB.Stream do
           LanceDB.Table.t(),
           LanceDB.Query.Plan.t(),
           pos_integer(),
-          :rows | :batches,
-          map()
+          :rows | :batches
         ) :: Enumerable.t()
-  def from_plan(table, plan, batch_size, mode, parent \\ %{}) do
+  def from_plan(table, plan, batch_size, mode) do
     Stream.resource(
       fn ->
-        context = Map.put_new(parent, :execution_id, make_ref())
+        context = %{execution_id: make_ref()}
         {unwrap!(Executor.open(table, plan, batch_size, context), :stream_open), context}
       end,
       fn {cursor, context} = state ->

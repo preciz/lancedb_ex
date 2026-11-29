@@ -49,9 +49,7 @@ defmodule LanceDB.Connection do
     end)
   end
 
-  @doc false
-  @spec connect_options!(keyword()) :: map()
-  def connect_options!(opts) do
+  defp connect_options!(opts) do
     opts =
       Keyword.validate!(opts, [
         :read_consistency_interval_ms,

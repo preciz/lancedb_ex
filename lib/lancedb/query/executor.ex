@@ -7,25 +7,18 @@ defmodule LanceDB.Query.Executor do
   @spec execute(LanceDB.Table.t(), Plan.t(), :execute | LanceDB.Native.query_operation()) ::
           LanceDB.result([map()] | String.t() | LanceDB.ArrowSchema.t())
   def execute(table, plan, operation) do
-    context = %{execution_id: make_ref(), operation_id: make_ref()}
-
     LanceDB.Execution.run(
       if(operation == :execute, do: :query, else: operation),
-      fn ->
-        do_execute(table, plan, operation, %{
-          execution_id: context.execution_id,
-          parent_operation_id: context.operation_id
-        })
-      end,
-      Map.put(context, :query_kind, plan.request.kind)
+      fn -> do_execute(table, plan, operation) end,
+      %{query_kind: plan.request.kind}
     )
   end
 
-  defp do_execute(table, plan, :execute, _context) do
+  defp do_execute(table, plan, :execute) do
     Backend.query_all(table, plan)
   end
 
-  defp do_execute(table, plan, operation, _context) do
+  defp do_execute(table, plan, operation) do
     case Backend.query_execute(table, plan, operation) do
       {:ok, json} when operation == :schema -> SchemaCodec.decode(json, :arrow)
       result -> result

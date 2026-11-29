@@ -233,7 +233,7 @@ defmodule LanceDB.Table do
     )
   end
 
-  @doc "Returns the table's storage URI, suitable as the source URI for `clone_table/4`."
+  @doc "Returns the table's storage URI, suitable as the source URI for `LanceDB.Connection.clone_table/4`."
   @spec uri(table()) :: result(String.t())
   def uri(table) do
     LanceDB.Execution.run(:table_uri, fn -> Backend.table_uri(table) end)

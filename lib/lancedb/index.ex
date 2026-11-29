@@ -19,7 +19,7 @@ defmodule LanceDB.Index do
   once. Concurrent writes or index replacement can invalidate that observation.
   The table handle's read-consistency settings apply to changes by other handles.
   Waiting neither builds nor optimizes indexes, and a timeout does not cancel
-  any index jobs. Use `Job.wait/2` to await one specific creation job instead.
+  any index jobs. Use `LanceDB.Job.wait/2` to await one specific creation job instead.
   Polling sleeps in the caller without holding native admission capacity.
   """
   @spec wait(table(), atom() | String.t() | [atom() | String.t()], keyword()) :: result(:ready)

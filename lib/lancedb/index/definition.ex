@@ -1,6 +1,6 @@
 defmodule LanceDB.Index.Definition do
   alias LanceDB.Index.Options
-  @moduledoc "A reusable index configuration. Construct through LanceDB.Index.new/1."
+  @moduledoc "A reusable index configuration. Construct through `LanceDB.Index.new/1`."
   @enforce_keys [:options]
   defstruct [:options]
   @opaque t :: %__MODULE__{options: map()}

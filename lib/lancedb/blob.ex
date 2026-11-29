@@ -44,7 +44,7 @@ defmodule LanceDB.Blob do
       Backend.fetch_blobs(
         table,
         LanceDB.Options.column_name!(column),
-        LanceDB.Blob.row_ids!(row_ids)
+        row_ids!(row_ids)
       )
     end)
   end
@@ -57,7 +57,7 @@ defmodule LanceDB.Blob do
       Backend.fetch_blob_ranges(
         table,
         LanceDB.Options.column_name!(column),
-        LanceDB.Blob.requests!(requests)
+        requests!(requests)
       )
     end)
   end
@@ -70,7 +70,7 @@ defmodule LanceDB.Blob do
       Backend.fetch_blob_files(
         table,
         LanceDB.Options.column_name!(column),
-        LanceDB.Blob.row_ids!(row_ids)
+        row_ids!(row_ids)
       )
     end)
   end
@@ -170,13 +170,9 @@ defmodule LanceDB.Blob do
     end
   end
 
-  @doc false
-  @spec row_ids!(term()) :: [non_neg_integer()]
-  def row_ids!(ids), do: list!(ids, &uint64!(&1, "row ID"), "row IDs")
+  defp row_ids!(ids), do: list!(ids, &uint64!(&1, "row ID"), "row IDs")
 
-  @doc false
-  @spec requests!(term()) :: [request()]
-  def requests!(requests), do: list!(requests, &request!/1, "blob range requests")
+  defp requests!(requests), do: list!(requests, &request!/1, "blob range requests")
 
   defp request!({id, offset, length}) do
     {offset, length} = range!({offset, length})
