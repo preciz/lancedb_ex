@@ -59,9 +59,10 @@ defmodule LanceDB.Batch do
   @doc """
   Converts the batch into a columnar map (`%{column_name => [values]}`).
 
-  Pass `packed_vectors: true` to emit each non-null vector element as a packed
-  native-endian binary (`[<<...>> | nil]`) instead of a list of numbers, suitable
-  for zero-copy ingestion into `Nx.from_binary/2`. To re-insert packed vectors
+  Pass `packed_vectors: true` to emit each non-null vector element (including
+  vectors nested inside lists and structs, such as multivectors) as a packed
+  native-endian binary (`<<...>>`) instead of a list of numbers, suitable for
+  zero-copy ingestion into `Nx.from_binary/2`. To re-insert packed vectors
   through `from_columns/2` or `from_rows/2`, wrap each vector (or a concatenated
   non-null column buffer) in a `{:binary, bytes}` tuple.
   """

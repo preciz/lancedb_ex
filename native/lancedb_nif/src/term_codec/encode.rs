@@ -28,6 +28,18 @@ impl FormatterOptions<'static> {
 
 /// Encodes one or more Arrow RecordBatches directly into a BEAM list of string-keyed maps.
 pub(crate) fn encode_rows<'a>(env: Env<'a>, batches: &[RecordBatch]) -> Result<Term<'a>, Failure> {
+    encode_rows_checked(env, batches, || Ok(()))
+}
+
+/// Encodes one or more Arrow RecordBatches directly into a BEAM list of string-keyed maps,
+/// invoking `check` between batches (and periodically within large batches) to support
+/// cooperative cancellation and deadline enforcement during conversion.
+pub(crate) fn encode_rows_checked<'a>(
+    env: Env<'a>,
+    batches: &[RecordBatch],
+    mut check: impl FnMut() -> Result<(), Failure>,
+) -> Result<Term<'a>, Failure> {
+    check()?;
     let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     if total_rows == 0 {
         return Ok(Vec::<Term<'a>>::new().encode(env));
@@ -35,6 +47,7 @@ pub(crate) fn encode_rows<'a>(env: Env<'a>, batches: &[RecordBatch]) -> Result<T
     let opts = FormatterOptions::new();
     let mut rows = Vec::with_capacity(total_rows);
     for raw_batch in batches {
+        check()?;
         let num_rows = raw_batch.num_rows();
         if num_rows == 0 {
             continue;
@@ -54,6 +67,9 @@ pub(crate) fn encode_rows<'a>(env: Env<'a>, batches: &[RecordBatch]) -> Result<T
             .collect::<Result<_, _>>()?;
         let mut values = Vec::with_capacity(keys.len());
         for row in 0..num_rows {
+            if row > 0 && row.is_multiple_of(256) {
+                check()?;
+            }
             values.clear();
             for encoder in &encoders {
                 values.push(encoder.encode_row(env, row)?);
@@ -63,6 +79,7 @@ pub(crate) fn encode_rows<'a>(env: Env<'a>, batches: &[RecordBatch]) -> Result<T
             rows.push(map);
         }
     }
+    check()?;
     Ok(rows.encode(env))
 }
 
@@ -97,6 +114,7 @@ pub(crate) fn encode_columns<'a>(
 }
 
 enum ColumnEncoder<'b, 'a> {
+    Null,
     Boolean(&'b BooleanArray),
     Int8(&'b PrimitiveArray<Int8Type>),
     Int16(&'b PrimitiveArray<Int16Type>),
@@ -189,6 +207,7 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
         packed_vectors: bool,
     ) -> Result<Self, Failure> {
         Ok(match data_type {
+            DataType::Null => Self::Null,
             DataType::Boolean => Self::Boolean(array.as_boolean()),
             DataType::Int8 => Self::Int8(array.as_primitive::<Int8Type>()),
             DataType::Int16 => Self::Int16(array.as_primitive::<Int16Type>()),
@@ -252,7 +271,7 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
                         item,
                         list.values().as_ref(),
                         opts,
-                        false,
+                        if packed { false } else { packed_vectors },
                     )?),
                     packed,
                 }
@@ -269,7 +288,7 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
                         item,
                         list.values().as_ref(),
                         opts,
-                        false,
+                        packed_vectors,
                     )?),
                 }
             }
@@ -285,7 +304,7 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
                         item,
                         list.values().as_ref(),
                         opts,
-                        false,
+                        packed_vectors,
                     )?),
                 }
             }
@@ -298,7 +317,7 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
                 let children = fields
                     .iter()
                     .zip(st.columns())
-                    .map(|(f, col)| Self::prepare(env, f, col.as_ref(), opts, false))
+                    .map(|(f, col)| Self::prepare(env, f, col.as_ref(), opts, packed_vectors))
                     .collect::<Result<Vec<_>, _>>()?;
                 Self::Struct {
                     array: st,
@@ -329,7 +348,7 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
                         &children[1],
                         entries_struct.column(1).as_ref(),
                         opts,
-                        false,
+                        packed_vectors,
                     )?),
                 }
             }
@@ -340,7 +359,13 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
                 };
                 Self::Dictionary {
                     array,
-                    values: Box::new(Self::prepare_type(env, value_type, values, opts, false)?),
+                    values: Box::new(Self::prepare_type(
+                        env,
+                        value_type,
+                        values,
+                        opts,
+                        packed_vectors,
+                    )?),
                 }
             }
             other => {
@@ -354,6 +379,7 @@ impl<'b, 'a> ColumnEncoder<'b, 'a> {
 
     fn encode_row(&self, env: Env<'a>, row: usize) -> Result<Term<'a>, Failure> {
         match self {
+            Self::Null => Ok(nil().encode(env)),
             Self::Boolean(a) => {
                 if a.is_null(row) {
                     Ok(nil().encode(env))

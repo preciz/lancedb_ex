@@ -93,7 +93,9 @@ fn query_all(
             let stream = query.execute(1024).await?;
             stream.try_collect::<Vec<RecordBatch>>().await
         },
-        |env, batches| crate::term_codec::encode_rows(env, &batches),
+        |env, batches, guard| {
+            crate::term_codec::encode_rows_checked(env, &batches, || guard.check())
+        },
     )
 }
 

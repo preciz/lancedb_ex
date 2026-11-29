@@ -380,6 +380,109 @@ defmodule LanceDB.ColumnarAndPackedVectorsTest do
     end
   end
 
+  test "non-Latin-1 Unicode atom keys decode across rows, columns, structs, and JSON objects", %{
+    conn: conn
+  } do
+    schema =
+      Schema.new([
+        {"雪", :int64},
+        {"meta", {:struct, [{"日本語", :string}]}},
+        {"payload", :json}
+      ])
+
+    # Both atom and string spellings work in Batch.from_rows, Batch.from_columns, and JSON objects.
+    atom_row = %{
+      :雪 => 1,
+      meta: %{:日本語 => "東京"},
+      payload: %{:雪 => "snow", :日本語 => 2}
+    }
+
+    string_row = %{
+      "雪" => 2,
+      "meta" => %{"日本語" => "大阪"},
+      "payload" => %{"雪" => "ice", "日本語" => 3}
+    }
+
+    assert {:ok, row_batch} = Batch.from_rows([atom_row, string_row], schema)
+
+    assert {:ok, col_batch} =
+             Batch.from_columns(
+               %{
+                 :雪 => [1, 2],
+                 meta: [%{:日本語 => "東京"}, %{"日本語" => "大阪"}],
+                 payload: [%{:雪 => "snow", :日本語 => 2}, %{"雪" => "ice", "日本語" => 3}]
+               },
+               schema
+             )
+
+    assert Batch.to_rows(col_batch) == Batch.to_rows(row_batch)
+
+    assert {:ok, table} =
+             Connection.create_table(conn, "unicode_atoms", [atom_row], schema: schema)
+
+    assert {:ok, _} = Table.add(table, [string_row])
+
+    assert {:ok,
+            [
+              %{
+                "雪" => 1,
+                "meta" => %{"日本語" => "東京"},
+                "payload" => %{"雪" => "snow", "日本語" => 2}
+              },
+              %{
+                "雪" => 2,
+                "meta" => %{"日本語" => "大阪"},
+                "payload" => %{"雪" => "ice", "日本語" => 3}
+              }
+            ]} = Query.query(table, order_by: [asc: "雪"])
+
+    # Duplicate-key detection catches atom + string collisions for non-Latin-1 keys.
+    dup_row = %{:雪 => 1, "雪" => 2, meta: %{"日本語" => "a"}, payload: %{}}
+    assert {:error, %LanceDB.Error{kind: :invalid_data}} = Batch.from_rows([dup_row], schema)
+
+    dup_cols = %{:雪 => [1], "雪" => [2], meta: [%{"日本語" => "a"}], payload: [%{}]}
+    assert {:error, %LanceDB.Error{kind: :invalid_data}} = Batch.from_columns(dup_cols, schema)
+
+    dup_json = %{:雪 => 1, meta: %{"日本語" => "a"}, payload: %{:雪 => 1, "雪" => 2}}
+    assert {:error, %LanceDB.Error{kind: :invalid_data}} = Batch.from_rows([dup_json], schema)
+  end
+
+  test "Batch.to_columns with packed_vectors: true packs vectors inside nested lists and structs" do
+    schema =
+      Schema.new(
+        id: :int64,
+        multivec: {:list, {:vector, 2, :float32}},
+        meta: {:struct, [vec: {:vector, 2, :float32}]}
+      )
+
+    v1 = pack_f32([1.0, 2.0])
+    v2 = pack_f32([3.0, 4.0])
+
+    {:ok, batch} =
+      Batch.from_rows(
+        [
+          %{id: 1, multivec: [[1.0, 2.0], [3.0, 4.0]], meta: %{vec: [1.0, 2.0]}},
+          %{id: 2, multivec: nil, meta: nil},
+          %{id: 3, multivec: [nil, [3.0, 4.0]], meta: %{vec: nil}}
+        ],
+        schema
+      )
+
+    assert {:ok,
+            %{
+              "id" => [1, 2, 3],
+              "multivec" => [[^v1, ^v2], nil, [nil, ^v2]],
+              "meta" => [%{"vec" => ^v1}, nil, %{"vec" => nil}]
+            }} = Batch.to_columns(batch, packed_vectors: true)
+
+    assert {:ok,
+            %{
+              "id" => [1, 2, 3],
+              "multivec" => [[[1.0, 2.0], [3.0, 4.0]], nil, [nil, [3.0, 4.0]]],
+              "meta" => [%{"vec" => [1.0, 2.0]}, nil, %{"vec" => nil}]
+            }} = Batch.to_columns(batch, packed_vectors: false)
+  end
+
   defp vector_gen(:uint8, dim), do: list_of(integer(0..255), length: dim)
   defp vector_gen(:float16, dim), do: list_of(map(integer(-100..100), &(&1 / 4.0)), length: dim)
   defp vector_gen(:float32, dim), do: list_of(map(integer(-1000..1000), &(&1 / 8.0)), length: dim)

@@ -26,13 +26,40 @@ impl Reply {
         })
     }
 
-    pub(crate) fn send_with<F>(&mut self, encode: F) -> Result<(), rustler::env::SendError>
+    pub(crate) fn encode_with<F>(&self, encode: F) -> rustler::env::SavedTerm
     where
         F: for<'a> FnOnce(Env<'a>) -> Term<'a>,
     {
-        self.env.send_and_clear(&self.pid, |env| {
-            (self.reference.load(env), encode(env)).encode(env)
+        struct EncodeOnce<'r, G> {
+            reference: &'r rustler::env::SavedTerm,
+            encode: std::cell::RefCell<Option<G>>,
+        }
+
+        impl<G> Encoder for EncodeOnce<'_, G>
+        where
+            G: for<'a> FnOnce(Env<'a>) -> Term<'a>,
+        {
+            fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
+                let f = self
+                    .encode
+                    .borrow_mut()
+                    .take()
+                    .expect("EncodeOnce called once");
+                (self.reference.load(env), f(env)).encode(env)
+            }
+        }
+
+        self.env.save(EncodeOnce {
+            reference: &self.reference,
+            encode: std::cell::RefCell::new(Some(encode)),
         })
+    }
+
+    pub(crate) fn deliver(
+        &mut self,
+        saved: rustler::env::SavedTerm,
+    ) -> Result<(), rustler::env::SendError> {
+        self.env.send_and_clear(&self.pid, |env| saved.load(env))
     }
 }
 
