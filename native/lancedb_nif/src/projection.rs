@@ -200,7 +200,7 @@ impl Projection {
             Some(Select::Columns(mut columns)) => {
                 columns.retain(|name| name != "query_index");
                 if singleton {
-                    Some(Select::Dynamic(batch_constant(columns)))
+                    Some(Select::Dynamic(batch_constant(schema, columns)))
                 } else {
                     Some(Select::Columns(columns))
                 }
@@ -213,6 +213,7 @@ impl Projection {
                 Some(Select::Dynamic(expressions))
             }
             None if singleton => Some(Select::Dynamic(batch_constant(
+                schema,
                 schema
                     .fields()
                     .iter()
@@ -240,16 +241,30 @@ impl Projection {
     }
 }
 
-fn batch_constant(columns: Vec<String>) -> Vec<(String, String)> {
+fn batch_constant(schema: &Schema, columns: Vec<String>) -> Vec<(String, String)> {
     let mut expressions: Vec<_> = columns
         .into_iter()
         .map(|name| {
-            let sql = quote(&name);
+            let sql = quote_column_path(schema, &name);
             (name, sql)
         })
         .collect();
     expressions.push(("query_index".into(), "CAST(0 AS INT)".into()));
     expressions
+}
+
+fn quote_column_path(schema: &Schema, name: &str) -> String {
+    if schema.field_with_name(name).is_ok() {
+        return quote(name);
+    }
+    match lance::datatypes::parse_field_path(name) {
+        Ok(parts) if !parts.is_empty() => parts
+            .iter()
+            .map(|part| quote(part))
+            .collect::<Vec<_>>()
+            .join("."),
+        _ => quote(name),
+    }
 }
 
 fn quote(name: &str) -> String {

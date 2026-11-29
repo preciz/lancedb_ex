@@ -214,4 +214,54 @@ defmodule LanceDB.ProjectionTest do
                expected
     end
   end
+
+  test "SQL NULL projections encode as nil across eager, streaming, and columnar reads", %{
+    table: table
+  } do
+    query =
+      table
+      |> LanceDB.Query.new()
+      |> LanceDB.Query.where("id <= 2")
+      |> LanceDB.Query.select_as(id: "id", value: "NULL")
+      |> LanceDB.Query.order_by(asc: :id)
+
+    expected = [%{"id" => 1, "value" => nil}, %{"id" => 2, "value" => nil}]
+
+    assert {:ok, ^expected} = LanceDB.Query.all(query)
+    assert Enum.to_list(LanceDB.Query.stream(query, batch_size: 1)) == expected
+
+    batches = Enum.to_list(LanceDB.Query.stream_batches(query, batch_size: 10))
+    assert [batch] = batches
+    assert {:ok, ^expected} = LanceDB.Batch.to_rows(batch)
+    assert {:ok, %{"id" => [1, 2], "value" => [nil, nil]}} = LanceDB.Batch.to_columns(batch)
+  end
+
+  test "singleton batch search projects nested paths and quoted dotted fields", %{path: path} do
+    {:ok, conn} = LanceDB.connect(Path.join(path, "nested_batch_proj"))
+
+    schema =
+      LanceDB.Schema.new([
+        {:id, :int64},
+        {:vector, {:vector, 2, :float32}},
+        {:data, {:struct, [{"child.dot", :string}, {:num, :int64}]}}
+      ])
+
+    {:ok, nested} =
+      LanceDB.Connection.create_table(
+        conn,
+        "nested",
+        [%{id: 1, vector: [1.0, 0.0], data: %{"child.dot" => "hi", num: 42}}],
+        schema: schema
+      )
+
+    assert {:ok, [%{"data.num" => 42, "query_index" => 0, "_distance" => dist}]} =
+             LanceDB.Query.batch_search(nested, [[1.0, 0.0]], columns: ["data.num"])
+
+    assert_in_delta dist, 0.0, 1.0e-5
+
+    assert {:ok, [%{"data.`child.dot`" => "hi", "query_index" => 0, "_distance" => dist2}]} =
+             LanceDB.Query.batch_search(nested, [[1.0, 0.0]], columns: ["data.`child.dot`"])
+
+    assert_in_delta dist2, 0.0, 1.0e-5
+  end
 end
