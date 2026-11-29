@@ -69,15 +69,59 @@ async fn update_rows_impl(
         .map_err(Failure::from_error)?;
     let legacy = crate::compat::storage::is_legacy_table(&table_res.table).await?;
     let mut update = table_res.table.update();
-    if let Some(filter) = filter {
+    if let Some(filter) = &filter {
         update = update.only_if(filter);
     }
+    let mut legacy_sql_checks: Vec<(String, String, arrow_schema::Field)> = Vec::new();
     for (column, value) in changes {
         let field = schema
             .field_with_name(&column)
             .map_err(Failure::from_error)?;
         crate::compat::update::validate(field)?;
-        update = update.column(column, value.expression(field, legacy)?);
+        let is_sql = matches!(value, UpdateValue::Sql(_));
+        let expression = value.expression(field, legacy)?;
+        if legacy && is_sql {
+            legacy_sql_checks.push((column.clone(), expression.clone(), field.clone()));
+        }
+        update = update.column(column, expression);
+    }
+    if !legacy_sql_checks.is_empty() {
+        use futures::TryStreamExt;
+        use lancedb::query::{ExecutableQuery, QueryBase, Select};
+
+        let anchor = schema.fields().first().ok_or("Table has no columns")?;
+        let mut projection: Vec<(String, String)> = Vec::with_capacity(legacy_sql_checks.len() + 1);
+        let mut aliases: Vec<(String, arrow_schema::Field)> =
+            Vec::with_capacity(legacy_sql_checks.len());
+        for (index, (_col, expr, field)) in legacy_sql_checks.into_iter().enumerate() {
+            let mut alias = format!("__lancedb_legacy_update_{index}");
+            while schema.field_with_name(&alias).is_ok() {
+                alias.push('_');
+            }
+            projection.push((alias.clone(), expr));
+            aliases.push((alias, field));
+        }
+        projection.push((
+            anchor.name().clone(),
+            format!("`{}`", anchor.name().replace('`', "``")),
+        ));
+        let mut preview = table_res.table.query().select(Select::Dynamic(projection));
+        if let Some(filter) = &filter {
+            preview = preview.only_if(filter);
+        }
+        let mut stream = preview.execute().await.map_err(Failure::from_error)?;
+        while let Some(batch) = stream.try_next().await.map_err(Failure::from_error)? {
+            for (alias, target_field) in &aliases {
+                let col = batch
+                    .column_by_name(alias)
+                    .ok_or("Missing evaluated SQL update column")?;
+                crate::compat::storage::validate_legacy_field_array(
+                    col.as_ref(),
+                    target_field,
+                    target_field.name(),
+                )?;
+            }
+        }
     }
     update
         .execute()

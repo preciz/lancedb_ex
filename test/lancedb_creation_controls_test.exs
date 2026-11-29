@@ -266,4 +266,108 @@ defmodule LanceDB.CreationControlsTest do
               ]} = Query.query(v2)
     end
   end
+
+  test "legacy storage format rejects empty strings/binaries in nullable columns and SQL-produced NULLs",
+       %{conn: conn} do
+    nullable_schema =
+      Schema.new(
+        id: :int64,
+        score: :int64,
+        s: :string,
+        ls: :large_string,
+        b: :binary,
+        lb: :large_binary
+      )
+
+    # Empty string/binary in nullable legacy columns cannot be distinguished from NULL on read.
+    for bad_row <- [
+          %{id: 1, score: 50, s: "", ls: "x", b: <<1>>, lb: <<1>>},
+          %{id: 1, score: 50, s: "x", ls: "", b: <<1>>, lb: <<1>>},
+          %{id: 1, score: 50, s: "x", ls: "x", b: <<>>, lb: <<1>>},
+          %{id: 1, score: 50, s: "x", ls: "x", b: <<1>>, lb: <<>>}
+        ] do
+      assert {:error, %LanceDB.Error{kind: :unsupported}} =
+               Connection.create_table(conn, "legacy_empty_bad", [bad_row],
+                 schema: nullable_schema,
+                 data_storage_version: "legacy"
+               )
+    end
+
+    # Non-nullable string/binary columns still preserve empty values in legacy format.
+    non_null_schema =
+      Schema.new([
+        %{name: :id, type: :int64, nullable: false},
+        %{name: :s, type: :string, nullable: false},
+        %{name: :b, type: :binary, nullable: false}
+      ])
+
+    assert {:ok, non_null} =
+             Connection.create_table(conn, "legacy_empty_ok", [%{id: 1, s: "", b: <<>>}],
+               schema: non_null_schema,
+               data_storage_version: "legacy"
+             )
+
+    assert {:ok, [%{"id" => 1, "s" => "", "b" => <<>>}]} = Query.query(non_null)
+
+    # SQL updates and SQL add_columns producing NULLs or nullable empty strings fail before commit.
+    base_row = %{id: 1, score: 50, s: "ok", ls: "ok", b: <<1>>, lb: <<1>>}
+
+    assert {:ok, table} =
+             Connection.create_table(conn, "legacy_sql", [base_row],
+               schema: nullable_schema,
+               data_storage_version: "legacy"
+             )
+
+    assert {:ok, version_before} = LanceDB.History.version(table)
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} =
+             Table.update(table, %{score: {:sql, "nullif(score, 50)"}}, filter: "id = 1")
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} =
+             Table.update(table, %{score: {:sql, "NULL"}}, filter: "id = 1")
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} =
+             Table.update(table, %{s: ""}, filter: "id = 1")
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} =
+             Table.update(table, %{b: <<>>}, filter: "id = 1")
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} =
+             Table.update(table, %{s: {:sql, "''"}}, filter: "id = 1")
+
+    assert {:error, %LanceDB.Error{kind: :unsupported}} =
+             LanceDB.SchemaEvolution.add_columns(table, derived: "nullif(id, 1)")
+
+    assert {:ok, ^version_before} = LanceDB.History.version(table)
+
+    assert {:ok,
+            [%{"id" => 1, "score" => 50, "s" => "ok", "ls" => "ok", "b" => <<1>>, "lb" => <<1>>}]} =
+             Query.query(table)
+
+    # On format 2.2, SQL nullif updates, SQL add_columns, and nullable empty strings all work.
+    assert {:ok, v2} =
+             Connection.create_table(
+               conn,
+               "v2_sql_and_empty",
+               [%{id: 1, score: 50, s: "", ls: "", b: <<>>, lb: <<>>}],
+               schema: nullable_schema,
+               data_storage_version: "2.2"
+             )
+
+    assert {:ok, _} = Table.update(v2, %{score: {:sql, "nullif(score, 50)"}}, filter: "id = 1")
+    assert {:ok, _} = LanceDB.SchemaEvolution.add_columns(v2, derived: "nullif(id, 1)")
+
+    assert {:ok,
+            [
+              %{
+                "id" => 1,
+                "score" => nil,
+                "s" => "",
+                "ls" => "",
+                "b" => <<>>,
+                "lb" => <<>>,
+                "derived" => nil
+              }
+            ]} = Query.query(v2)
+  end
 end

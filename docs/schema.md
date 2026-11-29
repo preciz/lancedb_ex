@@ -70,9 +70,10 @@ set initial write sizes. These values must be positive uint32 integers. The
 byte limit is a target, not an absolute maximum. `data_storage_version`
 accepts `:stable`, `:next`, or `"legacy"`, `"2.0"`, `"2.1"`, `"2.2"`,
 `"2.3"`. In the current SDK, stable and the default are 2.2 and next is 2.3.
-The `"legacy"` (`0.1`) format only stores nulls in string and binary columns;
-writes containing nulls in other column types are rejected before commit (use
-`"2.0"` or newer instead). `enable_stable_row_ids` and
+The `"legacy"` (`0.1`) format only stores nulls in string and binary columns
+and cannot distinguish empty strings or binaries (`""`, `<<>>`) from `nil` in
+nullable columns; writes or SQL expressions producing unrepresentable values
+are rejected before commit (use `"2.0"` or newer instead). `enable_stable_row_ids` and
 `enable_v2_manifest_paths` accept explicit booleans.
 
 Omitted settings keep the SDK and connection defaults. Explicit typed

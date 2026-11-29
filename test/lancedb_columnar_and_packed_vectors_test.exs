@@ -483,6 +483,24 @@ defmodule LanceDB.ColumnarAndPackedVectorsTest do
             }} = Batch.to_columns(batch, packed_vectors: false)
   end
 
+  test "single-batch overwrite preserves destination table schema metadata", %{conn: conn} do
+    dest_schema = Schema.new([id: :int64, label: :string], %{"origin" => "destination"})
+    source_schema = Schema.new([id: :int64, label: :string], %{"origin" => "source"})
+
+    {:ok, table} =
+      Connection.create_table(conn, "overwrite_meta", [%{id: 1, label: "old"}],
+        schema: dest_schema
+      )
+
+    {:ok, batch} = Batch.from_rows([%{id: 2, label: "new"}], source_schema)
+
+    assert {:ok, %LanceDB.WriteResult{inserted: 1}} =
+             Table.add(table, Source.batches([batch]), mode: :overwrite)
+
+    assert {:ok, %Schema{metadata: %{"origin" => "destination"}}} = Table.schema(table)
+    assert {:ok, [%{"id" => 2, "label" => "new"}]} = Query.query(table)
+  end
+
   defp vector_gen(:uint8, dim), do: list_of(integer(0..255), length: dim)
   defp vector_gen(:float16, dim), do: list_of(map(integer(-100..100), &(&1 / 4.0)), length: dim)
   defp vector_gen(:float32, dim), do: list_of(map(integer(-1000..1000), &(&1 / 8.0)), length: dim)

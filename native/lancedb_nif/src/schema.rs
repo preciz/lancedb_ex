@@ -76,7 +76,7 @@ async fn add_columns_impl(
     let planned = table_res
         .table
         .query()
-        .select(Select::Dynamic(projection))
+        .select(Select::Dynamic(projection.clone()))
         .limit(1)
         .execute()
         .await
@@ -94,8 +94,35 @@ async fn add_columns_impl(
                 .map_err(Failure::from_error)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    storage::StorageSchema::prepare(std::sync::Arc::new(arrow_schema::Schema::new(fields)))?;
+    storage::StorageSchema::prepare(std::sync::Arc::new(arrow_schema::Schema::new(
+        fields.clone(),
+    )))?;
     drop(planned);
+    if crate::compat::storage::is_legacy_table(&table_res.table).await? {
+        use futures::TryStreamExt;
+        let mut preview = table_res
+            .table
+            .query()
+            .select(Select::Dynamic(projection))
+            .execute()
+            .await
+            .map_err(|e| {
+                let message = format!("Invalid column expressions: {e}");
+                Failure::from_error(e).context(message)
+            })?;
+        while let Some(batch) = preview.try_next().await.map_err(Failure::from_error)? {
+            for field in &fields {
+                let col = batch
+                    .column_by_name(field.name())
+                    .ok_or("Missing evaluated column expression")?;
+                crate::compat::storage::validate_legacy_field_array(
+                    col.as_ref(),
+                    field,
+                    field.name(),
+                )?;
+            }
+        }
+    }
     table_res
         .table
         .add_columns()

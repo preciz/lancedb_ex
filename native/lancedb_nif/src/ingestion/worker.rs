@@ -104,7 +104,7 @@ impl<T: Clone + Send + Sync + 'static> Writer<T> {
         self.check_open()?;
         self.validation.validate(&batch)?;
         if self.legacy_storage {
-            crate::compat::storage::validate_legacy_nulls(&batch)?;
+            crate::compat::storage::validate_legacy_values(&batch)?;
         }
         let batch = crate::compat::json::mask_unreachable(&batch)?;
         self.send_batch(batch).await
@@ -114,7 +114,7 @@ impl<T: Clone + Send + Sync + 'static> Writer<T> {
     pub(crate) async fn push_trusted(&self, batch: RecordBatch) -> Result<(), Failure> {
         self.check_open()?;
         if self.legacy_storage {
-            crate::compat::storage::validate_legacy_nulls(&batch)?;
+            crate::compat::storage::validate_legacy_values(&batch)?;
         }
         self.send_batch(batch).await
     }

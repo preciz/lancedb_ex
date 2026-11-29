@@ -147,9 +147,15 @@ fn ingest_add_batch(
         let schema = table.table.schema().await.map_err(Failure::from_error)?;
         let batch = crate::compat::json::mask_unreachable(&batch.batch)?;
         let batch = lance_arrow::json::convert_json_columns(&batch).map_err(Failure::from_error)?;
-        crate::batch::validation::Validation::prepare(schema)?.validate(&batch)?;
+        crate::batch::validation::Validation::prepare(schema.clone())?.validate(&batch)?;
+        let batch = arrow_array::RecordBatch::try_new_with_options(
+            schema,
+            batch.columns().to_vec(),
+            &arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.num_rows())),
+        )
+        .map_err(Failure::from_error)?;
         if crate::compat::storage::is_legacy_table(&table.table).await? {
-            crate::compat::storage::validate_legacy_nulls(&batch)?;
+            crate::compat::storage::validate_legacy_values(&batch)?;
         }
         let inserted = batch.num_rows();
         let version = ingestion::execute(&table.table, batch, options, progress).await?;
