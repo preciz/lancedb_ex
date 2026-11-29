@@ -1,0 +1,37 @@
+{
+  "date": "2026-11-29",
+  "baseline_commit": "3672286",
+  "baseline_tag": "v0.5.1",
+  "comparison_commit": "8e5c0e3",
+  "comparison": "Direct Arrow <-> BEAM term codecs, single-shot Query.all / single-batch Table.add, Batch.to_columns/2, and packed binary vectors vs v0.5.1 JSON/hex codecs",
+  "elixir": "1.20.5",
+  "otp": "29",
+  "rust": "1.99.1 (release)",
+  "baseline_lancedb": "0.40.0",
+  "comparison_lancedb": "0.41.0",
+  "vector_dim": 384,
+  "batch_rows": 1000,
+  "write_rows": 250,
+  "units": "microseconds",
+  "baseline": [
+    {"benchmark": "batch_from_rows_1k_list", "iterations": 30, "median_us": 54759, "p95_us": 75766},
+    {"benchmark": "batch_to_rows_1k", "iterations": 30, "median_us": 161262, "p95_us": 172779},
+    {"benchmark": "query_all_10", "iterations": 30, "median_us": 1846, "p95_us": 2039},
+    {"benchmark": "query_all_100", "iterations": 30, "median_us": 14825, "p95_us": 17817},
+    {"benchmark": "vector_search_10_list", "iterations": 30, "median_us": 4642, "p95_us": 5872},
+    {"benchmark": "table_add_250_rows", "iterations": 15, "median_us": 18480, "p95_us": 20058},
+    {"benchmark": "table_add_250_single_batch", "iterations": 15, "median_us": 1984, "p95_us": 2597}
+  ],
+  "comparison_samples": [
+    {"benchmark": "batch_from_rows_1k_list", "iterations": 30, "median_us": 5080, "p95_us": 5808},
+    {"benchmark": "batch_from_rows_1k_packed", "iterations": 30, "median_us": 1244, "p95_us": 1482},
+    {"benchmark": "batch_to_rows_1k", "iterations": 30, "median_us": 8784, "p95_us": 10175},
+    {"benchmark": "batch_to_columns_1k_packed", "iterations": 30, "median_us": 1512, "p95_us": 1772},
+    {"benchmark": "query_all_10", "iterations": 30, "median_us": 515, "p95_us": 622},
+    {"benchmark": "query_all_100", "iterations": 30, "median_us": 1156, "p95_us": 1926},
+    {"benchmark": "vector_search_10_list", "iterations": 30, "median_us": 2539, "p95_us": 3770},
+    {"benchmark": "vector_search_10_packed", "iterations": 30, "median_us": 1928, "p95_us": 2175},
+    {"benchmark": "table_add_250_rows", "iterations": 15, "median_us": 2379, "p95_us": 2785},
+    {"benchmark": "table_add_250_single_batch", "iterations": 15, "median_us": 943, "p95_us": 1942}
+  ]
+}

@@ -218,3 +218,30 @@ SDK cache reuse, and namespace setup affect its results. The before-patch
 baseline was captured on commit `1f45a1f`; the comparison runs both paths in
 the patched build. Recorded phase summaries are in
 [`benchmarks/results/connection_open_2026-10-11.json`](https://github.com/preciz/lancedb_ex/blob/main/benchmarks/results/connection_open_2026-10-11.json).
+
+## Codec, query, and write throughput benchmark
+
+`benchmarks/throughput.exs` measures Arrow ↔ BEAM batch conversion, single-shot
+queries, vector search, and local writes on 384-dimensional float32 vectors with
+string, int64, and binary columns:
+
+```sh
+MIX_ENV=test LANCEDB_BUILD=true mix run benchmarks/throughput.exs
+```
+
+Paired results from 2026-11-29 (Elixir 1.20.5 / OTP 29, Rust release builds,
+`v0.5.1` precompiled baseline vs `8e5c0e3`), recorded in
+[`benchmarks/results/throughput_2026-11-29.json`](https://github.com/preciz/lancedb_ex/blob/main/benchmarks/results/throughput_2026-11-29.json):
+
+| Benchmark | `v0.5.1` median (ms) | `0.6.0-dev` median (ms) | Speedup |
+| --- | ---: | ---: | ---: |
+| `Batch.from_rows` (1,000 rows, lists) | 54.76 | 5.08 | 10.8× |
+| `Batch.from_rows` (1,000 rows, `{:binary, ...}`) | 54.76 | 1.24 | 44.0× |
+| `Batch.to_rows` (1,000 rows) | 161.26 | 8.78 | 18.4× |
+| `Batch.to_columns` (1,000 rows, `packed_vectors: true`) | 161.26 | 1.51 | 106.7× |
+| `Query.all` (10 rows) | 1.85 | 0.52 | 3.6× |
+| `Query.all` (100 rows) | 14.83 | 1.16 | 12.8× |
+| `Query.search` (10 rows, list) | 4.64 | 2.54 | 1.8× |
+| `Query.search` (10 rows, `{:binary, ...}`) | 4.64 | 1.93 | 2.4× |
+| `Table.add` (250 rows, maps) | 18.48 | 2.38 | 7.8× |
+| `Table.add` (250 rows, single `Batch`) | 1.98 | 0.94 | 2.1× |
