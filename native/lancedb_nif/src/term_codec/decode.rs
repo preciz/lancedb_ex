@@ -2152,10 +2152,45 @@ fn map_key_string(key: Term<'_>) -> Result<String, Failure> {
             .map(ToOwned::to_owned)
             .map_err(|_| "Row keys must be valid UTF-8 strings or atoms".into())
     } else if key.is_atom() {
-        key.atom_to_string()
-            .map_err(|_| "Row keys must be valid UTF-8 strings or atoms".into())
+        decode_atom_string(key)
     } else {
         Err("Row keys must be strings or atoms".into())
+    }
+}
+
+fn decode_atom_string(key: Term<'_>) -> Result<String, Failure> {
+    if let Ok(name) = key.atom_to_string() {
+        return Ok(name);
+    }
+    // Under NIF ABI 2.15, Rustler's atom_to_string decodes Latin-1 only.
+    // Fall back to ETF serialization, which preserves full UTF-8 atom names.
+    let bin = key.to_binary();
+    decode_etf_atom(bin.as_slice())
+        .ok_or_else(|| "Row keys must be valid UTF-8 strings or atoms".into())
+}
+
+fn decode_etf_atom(bytes: &[u8]) -> Option<String> {
+    if bytes.first().copied()? != 131 {
+        return None;
+    }
+    match bytes.get(1).copied()? {
+        // SMALL_ATOM_UTF8_EXT: [131, 119, len: u8, utf8...]
+        119 => {
+            let len = usize::from(*bytes.get(2)?);
+            let slice = bytes.get(3..3 + len)?;
+            (bytes.len() == 3 + len)
+                .then(|| std::str::from_utf8(slice).ok().map(ToOwned::to_owned))
+                .flatten()
+        }
+        // ATOM_UTF8_EXT: [131, 118, len: u16be, utf8...]
+        118 => {
+            let len = usize::from(u16::from_be_bytes([*bytes.get(2)?, *bytes.get(3)?]));
+            let slice = bytes.get(4..4 + len)?;
+            (bytes.len() == 4 + len)
+                .then(|| std::str::from_utf8(slice).ok().map(ToOwned::to_owned))
+                .flatten()
+        }
+        _ => None,
     }
 }
 
@@ -2180,4 +2215,27 @@ fn plain_map_entries<'a>(
         entries.push((name, val));
     }
     Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_etf_atom;
+
+    #[test]
+    fn decode_etf_atom_supports_small_and_wide_utf8_atoms() {
+        // SMALL_ATOM_UTF8_EXT (119): "雪" (3 UTF-8 bytes)
+        let small = [131, 119, 3, 0xE9, 0x9B, 0xAA];
+        assert_eq!(decode_etf_atom(&small).as_deref(), Some("雪"));
+
+        // ATOM_UTF8_EXT (118): 260-byte UTF-8 atom
+        let long_name = "雪".repeat(90);
+        let mut wide = vec![131, 118];
+        wide.extend_from_slice(&(long_name.len() as u16).to_be_bytes());
+        wide.extend_from_slice(long_name.as_bytes());
+        assert_eq!(decode_etf_atom(&wide), Some(long_name));
+
+        // Rejects truncated or invalid UTF-8 payloads
+        assert_eq!(decode_etf_atom(&[131, 119, 2, 0xFF, 0xFE]), None);
+        assert_eq!(decode_etf_atom(&[131, 119, 5, b'a']), None);
+    }
 }
