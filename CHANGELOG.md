@@ -13,25 +13,29 @@ published and selected.
   validation passes for BEAM-built batches.
 - Single-shot `Query.all/1` fast path (`query_all` NIF) encoding results
   directly into the reply's owned BEAM environment in one native round-trip,
-  and single-shot `Table.add/3` fast path for single `LanceDB.Batch` writes
-  (`ingest_add_batch`), plus skip unnecessary `ingest_abort` after successful
-  `ingest_finish` and increase streaming writer channel capacity to 4.
+  and single-shot `Table.add/3` fast path (`ingest_add_batch`) for single-batch
+  `commit: :once` and per-batch `commit: :batch` writes, plus skip unnecessary
+  `ingest_abort` after successful `ingest_finish` and increase streaming writer
+  channel capacity to 4.
 - Columnar `LanceDB.Batch.to_columns/2` (with optional `packed_vectors: true`
   emitting native-endian vector binaries), its companion
   `LanceDB.Batch.from_columns/2` (supporting per-row or flat contiguous
   `{:binary, bytes}` vector columns such as 2D `Nx` tensors), and
   `{:binary, bytes}` packed native-endian vector input across
-  `Batch.from_rows/2`, `Table.add/3`, and vector/batch/hybrid/Hamming queries.
+  `Batch.from_rows/2`, `Batch.from_columns/2`, explicit-schema row writes
+  (`Connection.create_table/4`, `Table.add/3`, `Table.upsert/3`, `Table.merge/3`,
+  and column backfills), and vector/batch/multivector/hybrid/Hamming queries.
 - Paired throughput benchmark (`benchmarks/throughput.exs`) documenting 10×–106×
   batch codec speedups, 12.8× `Query.all/1` (100 rows) speedup, and 7.8×
   row-write speedup versus `v0.5.1`.
 
 ### Changed
 
-- Upgrade to LanceDB SDK 0.41.0 and Lance 14.0.2 (Arrow 58.4.0, Rustls 0.23.46).
-  Remove the obsolete `remote` Cargo feature workaround (upstream #4142 fixed)
-  and the `compat/ngram.rs` SQL rewrite workaround (fixed in Lance 14.0.2).
-  Support 0.41.0's 4-field blob storage layout alongside legacy 2-field tables.
+- Upgrade to LanceDB SDK 0.41.0 and Lance 14.0.2 (Arrow 58.4.0, Rustls 0.23.46)
+  and bump the Rust toolchain to `1.100.1`. Remove the obsolete `remote` Cargo
+  feature workaround (upstream #4142 fixed) and the `compat/ngram.rs` SQL rewrite
+  workaround (fixed in Lance 14.0.2). Support 0.41.0's 4-field blob storage
+  layout alongside legacy 2-field tables.
 - Simplify the internal native/backend NIF dispatch layer to direct static calls
   (removing `apply/3` indirection), retire the legacy Elixir record-staging
   module, and use pre-interned static atoms in `wire.rs`.

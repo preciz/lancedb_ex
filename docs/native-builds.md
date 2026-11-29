@@ -100,8 +100,10 @@ Its `PATH` contains neither GitHub CLI nor Rust tools. The consumer has no
 GitHub credentials. It downloads from the default URL, checks the checksum, and
 loads the NIF. It then connects with initial cache budgets and a deadline,
 writes a small table, reopens it with a deadline, inspects cache statistics,
-executes a vector query, builds an FTS index, runs standard optimization, and
-verifies an FTS query before removing the temporary database.
+executes a vector query, builds two FTS indexes, reopens with per-open cache
+budgets, prewarms an FTS index, verifies a multi-column FTS query and index
+cache usage, and runs standard optimization before removing the temporary
+database.
 
 The checks include unsupported targets, unavailable downloads, incorrect
 checksums, and missing manifests. These failures must not start Rust. The

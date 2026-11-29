@@ -97,7 +97,7 @@ for session sharing, option ranges, and examples.
 | [API guide](docs/api.md) | Handles, query defaults, errors, records, and telemetry. |
 | [Queries](docs/queries.md) | Filters, expressions, projections, direct retrieval, timeouts, diagnostics, and vector search. |
 | [Full-text and hybrid search](docs/search.md) | Text and list-element queries, analyzers, hybrid RRF fusion, and result ordering. |
-| [Writes and streaming](docs/writes.md) | Input sources, appends, updates, merges, Arrow batches, columnar reads, streams, progress, and backfills. |
+| [Writes and streaming](docs/writes.md) | Input sources, appends, updates, merges, Arrow batches, columnar reads and writes, packed vectors, streams, progress, and backfills. |
 | [Schemas and data types](docs/schema.md) | Explicit schemas, nested values, blobs, timestamps, schema changes, and metadata. |
 | [Indexes](docs/indexes.md) | Index types, training, search tuning, readiness, and native jobs. |
 | [Table operations](docs/tables.md) | Statistics, primary key declarations, history, tags, branches, clones, table options, and maintenance. |

@@ -251,8 +251,7 @@ queries. Training options apply only to `Index.create/3` and
 
 Creation waits for the embedded SDK to finish. By default, `replace: false`
 protects existing indexes. To rebuild an index, use the same name and
-`replace:
-true`. `Index.list/1` returns `Index.Description` structs. Each
+`replace: true`. `Index.list/1` returns `Index.Description` structs. Each
 struct has `:name`, `:index_type`, `:columns`, `:index_uuid`, and
 `:size_bytes` fields. It also has `:num_indexed_rows` and
 `:num_unindexed_rows` fields.
@@ -264,8 +263,9 @@ missing index, `Index.stats/2` returns `{:ok, nil}`.
 
 New writes can leave unindexed rows. Queries still include these rows.
 Rebuilding an index adds them to the index. Dropping an index stops its use
-in queries. Physical files can stay until cleanup. Use the maintenance
-operations below to manage index coverage and reclaim storage.
+in queries. Physical files can stay until cleanup. Use
+[table maintenance](tables.md#table-maintenance) operations to manage index
+coverage and reclaim storage.
 
 ### HNSW indexes and search tuning
 
@@ -361,7 +361,10 @@ Use an explicit schema to select vector storage. `{:vector, 384}` uses
 float32. `{:vector, 384, :float16}` and `{:vector, 384, :float64}` select
 other floating-point representations. Binary vectors use
 `{:vector, 48, :uint8}` for 48 bytes (384 bits). Values are lists of byte
-integers. Use `distance: :hamming` for both the index and search.
+integers or `{:binary, bytes}` binaries (packed native-endian `{:binary, bytes}`
+is also supported for floating-point vectors; see
+[columnar batches and packed binary vectors](writes.md#columnar-batches-and-packed-binary-vectors)).
+Use `distance: :hamming` for both the index and search.
 
 Dimensions for uint8 vectors count bytes. Batch search supports these
 representations. Use float32 and cosine distance for document multivector

@@ -59,8 +59,9 @@ Use these modifiers for the selected source:
 | `Query.timeout(query, milliseconds)` | Set `:timeout_ms`; `nil` disables the deadline. |
 
 Options are validated at each step. Select a source before setting controls
-specific to it. Direct retrieval accepts only projection, `:with_row_id`, and
-`:timeout_ms`. `select/2` and `select_as/2` are mutually exclusive; to switch
+specific to it. Direct retrieval accepts only projection, `:with_row_id`,
+`:timeout_ms`, and `:disable_scoring_autoprojection` (as a no-op). `select/2`
+and `select_as/2` are mutually exclusive; to switch
 from named columns to expressions, use
 `Query.options(query, columns: nil, select: [label: "upper(text)"])`.
 Repeated modifiers replace the corresponding option. Use `Expr.all/1` to
@@ -296,8 +297,9 @@ rows =
   |> LanceDB.Query.explain(verbose: false)
 ```
 
-Both take functions accept `:columns` or `:select`, `:with_row_id`, and
-`:timeout_ms`. Input must be a list of non-negative uint64 integers. These
+Both take functions accept `:columns` or `:select`, `:with_row_id`,
+`:timeout_ms`, and `:disable_scoring_autoprojection` (as a no-op). Input must
+be a list of non-negative uint64 integers. These
 functions have **no default row limit**. Empty input returns no rows.
 Duplicate row IDs do not repeat rows; duplicate offsets retain their occurrence
 counts. Missing or deleted identifiers return no rows.
@@ -328,11 +330,10 @@ If you do not set a timeout, or set `nil`, the query has no deadline. Set a
 positive integer up to 4,294,967,295 milliseconds. One cooperative native
 deadline covers planning and result collection. Hybrid search shares the
 deadline across both channels and RRF fusion. A timeout returns
-`{:error,
-%LanceDB.Error{kind: :timeout}}` and drops the query future. The
+`{:error, %LanceDB.Error{kind: :timeout}}` and drops the query future. The
 response can arrive after the deadline.
 
-Native work that does not yield, JSON conversion, and BEAM scheduling can
+Native work that does not yield, BEAM term encoding, and BEAM scheduling can
 delay the response. This query deadline does not apply to writes, maintenance,
 or `count_rows/2`. Connect and table open have their own optional deadlines;
 see [table-open controls](tables.md#table-open-controls-and-listing). Merge
@@ -458,7 +459,7 @@ Empty tables and empty query results still have an output schema. Hybrid
 inspection plans both channels. It uses empty Arrow batches to determine the
 fused schema.
 
-Types describe Arrow output before JSON encoding. For example, a timestamp
+Types describe Arrow output before BEAM term encoding. For example, a timestamp
 field has a timestamp type, although returned row maps contain ISO strings.
 Planning can read schema and index metadata. `:timeout_ms` limits planning.
 Inspection cannot detect errors that occur only when expressions execute
@@ -488,8 +489,11 @@ the query dimension and the expected column dimensions. `:columns` accepts
 a non-empty list of distinct string or atom field names. To return all
 fields, do not set this option, or set it to `nil`.
 
-Results always include `"_distance"`, even if you select other fields.
-Projection can exclude vectors and other large fields from results.
+By default, results include `"_distance"`, even if you select other fields
+(set `disable_scoring_autoprojection: true` to omit it). Projection can exclude
+vectors and other large fields from results. Query vectors accept lists of
+numbers or `{:binary, bytes}` packed native-endian binaries matching the target
+column's element type.
 
 For IVF indexes, `:nprobes` sets the number of partitions to search. Higher
 values usually improve recall but increase latency. If you do not set a
@@ -648,8 +652,9 @@ rows = LanceDB.Query.stream(query, batch_size: 2)
 {:ok, schema} = query |> LanceDB.Query.select([:id]) |> LanceDB.Query.schema()
 ```
 
-Results are flat maps with `_distance` and zero-based `query_index`. These
-fields appear with `columns` or `select` projections and with batches
+Results are flat maps with zero-based `query_index` and, by default,
+`_distance` (set `disable_scoring_autoprojection: true` to omit `_distance`).
+These fields appear with `columns` or `select` projections and with batches
 containing only one vector. A query with no matches contributes no rows. The
 SDK can mix results from different queries. Use `query_index` to match
 results to inputs. Tables with a stored column named `query_index` cannot

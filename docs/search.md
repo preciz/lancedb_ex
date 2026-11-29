@@ -69,8 +69,7 @@ channel can still return results.
 By default, the SDK combines ranked candidates with **reciprocal rank fusion
 (RRF)**. `:rrf_k` defaults to 60. It must be a positive number that float32
 can represent. The SDK uses ranks that start at zero. Each channel supplies
-`1 /
-(rrf_k + rank)` for a candidate. Fusion adds these values.
+`1 / (rrf_k + rank)` for a candidate. Fusion adds these values.
 
 Each channel fetches up to `limit + offset` candidates. After fusion, the
 query skips the requested offset and returns at most `limit` results. Fusion
@@ -82,8 +81,7 @@ scores rank first. Results do not include individual channel scores.
 not include row IDs. The fused score combines ranks from both channels.
 
 RRF scores indicate rank. They are not probabilities. Invalid options raise
-`ArgumentError`. Native search failures return `{:error,
-reason}`.
+`ArgumentError`. Native search failures return `{:error, reason}`.
 
 Set `disable_scoring_autoprojection: true` to omit the automatic score from
 the final result, or explicitly name it in `:columns` to keep it. This applies
@@ -412,8 +410,7 @@ error.
 
 FTS index creation also accepts `block_size: 128 | 256`, positive
 `memory_limit_mb`, positive `num_workers`, and
-`format_version: :v1 | :v2 |
-:v3`. These build settings are separate from
+`format_version: :v1 | :v2 | :v3`. These build settings are separate from
 `analyzer:`. If no format is supplied, the SDK selects it. Use V3 for
 blocks with 256 documents or for code tokenization. The SDK treats V3 as
 experimental. Memory limits apply to index construction.

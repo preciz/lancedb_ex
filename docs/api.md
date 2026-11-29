@@ -74,7 +74,8 @@ source handle.
 
 Operation failures return `{:error, %LanceDB.Error{kind: kind}}`. A stream
 failure raises `LanceDB.Error` when the caller reads the stream. Match error
-kinds instead of message text. Incorrect API arguments raise `ArgumentError`. Result rows have string field names. User metadata and raw statistics have
+kinds instead of message text. Incorrect API arguments raise `ArgumentError`.
+Result rows have string field names. User metadata and raw statistics have
 string keys.
 
 Fixed API results use structs with atom fields.
@@ -129,8 +130,9 @@ IO.inspect(matches)
 `connect/0` uses `"./lancedb"` by default. Connections and tables are native
 resource handles. The BEAM garbage collector releases these handles. Native
 operations share a Tokio runtime. Storage operations, cursor requests, job
-commands, and writer backpressure and cleanup wait on Tokio and reply by message,
-leaving BEAM schedulers available. CPU work such as row conversion and input
+commands, single-shot query execution and result encoding, and writer
+backpressure and cleanup wait on Tokio and reply by message, leaving BEAM
+schedulers available. Synchronous CPU work such as batch codecs and input
 decoding uses dirty CPU schedulers.
 
 Connections accept `:timeout_ms` and session cache budgets in the third
@@ -152,7 +154,7 @@ schema:
 - Define an explicit schema for lists and nested maps. Schema inference does not
 infer them.
 
-Appends and upserts validate records against the stored writable fields, as described
+Appends and upserts validate records against the stored schema, as described
 above. Without `:vector_column`, search selects the unique column compatible
 with the search mode and query dimension. Multiple matches require an explicit
 column; dimension mismatches report the query and expected dimensions.

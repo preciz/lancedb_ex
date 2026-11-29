@@ -171,8 +171,7 @@ branch returns a new handle and leaves the source handle unchanged:
 ```
 
 `Branch.create/3` accepts `from: version`, `from: {:tag, "saved"}`,
-`from:
-{:branch, "experiment"}`, or
+`from: {:branch, "experiment"}`, or
 `from: {:branch, "experiment", version}`. The default `:current` creates a
 branch from the source handle's visible version. A plain version number
 refers to that handle's branch. Pinned handles are read-only. They cannot
@@ -205,10 +204,6 @@ clone. A shallow clone cannot serve as an independent backup. The package
 does not expose deep cloning or branch diff and merge.
 
 ## Table-open controls and listing
-
-Connect/open deadlines, initial connection cache budgets, and cache statistics
-are additions in `0.1.1`. See
-[installation](installation.md#current-native-build) for the required native build.
 
 Both connection and table opens accept an optional `timeout_ms`:
 

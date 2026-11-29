@@ -17,10 +17,12 @@ mix deps.get
 mix format --check-formatted
 mix credo --strict
 mix compile --warnings-as-errors
-mix test --cover
+mix docs --warnings-as-errors
+mix test --cover --warnings-as-errors
 cargo fmt --all --check
 cargo clippy --locked --release --all-targets -p lancedb_nif -- -D warnings
 cargo test --locked --release -p lancedb_nif
+cargo audit --file Cargo.lock --deny yanked
 ```
 
 Each test directory has a specific purpose:
@@ -229,8 +231,8 @@ string, int64, and binary columns:
 MIX_ENV=test LANCEDB_BUILD=true mix run benchmarks/throughput.exs
 ```
 
-Paired results from 2026-11-29 (Elixir 1.20.5 / OTP 29, Rust release builds,
-`v0.5.1` precompiled baseline vs `8e5c0e3`), recorded in
+Paired results from 2026-11-29 (Elixir 1.20.5 / OTP 29, Rust 1.99.1 release
+builds, `v0.5.1` precompiled baseline vs `8e5c0e3`), recorded in
 [`benchmarks/results/throughput_2026-11-29.json`](https://github.com/preciz/lancedb_ex/blob/main/benchmarks/results/throughput_2026-11-29.json):
 
 | Benchmark | `v0.5.1` median (ms) | `0.6.0-dev` median (ms) | Speedup |

@@ -34,8 +34,9 @@ An invalid batch fails the current commit; previously confirmed `commit: :batch`
 commits remain.
 
 Other writes report `nil` if the SDK cannot give a commit count. Public
-writes inside callbacks return the same result structs as direct calls. Each
-public API call inside a callback creates a separate telemetry span.
+writes made inside a callback (such as a `SchemaEvolution.backfill_columns/4`
+mapper) return the same result structs as direct calls, and each public API
+call emits its own telemetry span.
 
 ## Arrow batches
 
@@ -67,9 +68,11 @@ or passing it as a source schema. Fallible batch helpers return
 `to_rows/1` explicitly converts data to string-keyed maps. `to_ipc/1` exports
 one batch as an Arrow IPC stream; `from_ipc/1` materializes every batch in an
 IPC stream binary. `Source.batches/2` consumes compatible batches without
-converting them to Elixir rows, and a single-batch `Table.add(table, Source.batches([batch]))`
-commits in one native round-trip. Batches are immutable and shareable between
-processes; retaining a batch also retains its Arrow buffers.
+converting them to Elixir rows, and a single-batch
+`Table.add(table, Source.batches([batch]))` (as well as each non-empty batch
+under `commit: :batch`) commits in one native round-trip. Batches are immutable
+and shareable between processes; retaining a batch also retains its Arrow
+buffers.
 
 ### Columnar batches and packed binary vectors
 
@@ -103,9 +106,13 @@ v2 = <<0.0::float-32-native, 1.0::float-32-native, 0.0::float-32-native>>
 {:ok, matches} = Query.search(table, {:binary, v1}, limit: 5)
 ```
 
-`{:binary, bytes}` is accepted for vector columns in `Batch.from_rows/2`,
-`Batch.from_columns/2`, `Table.add/3`, and vector/batch/hybrid/Hamming queries.
-The explicit `{:binary, ...}` tag prevents UTF-8 strings from ever being
+`{:binary, bytes}` is accepted for vector columns across `Batch.from_rows/2`,
+`Batch.from_columns/2`, explicit-schema row writes
+(`Connection.create_table/4`, `Table.add/3`, `Table.upsert/3`, `Table.merge/3`,
+and column backfills), and all vector queries (single, batch, multivector,
+hybrid, and Hamming). Schema-inferred `Connection.create_table/4` (without
+`:schema`) and `Table.update/3` literal updates expect numeric lists. The
+explicit `{:binary, ...}` tag prevents UTF-8 strings from ever being
 misinterpreted as vector bytes. Non-finite IEEE-754 values (`NaN`, `Infinity`)
 and mismatched byte lengths return `{:error, %LanceDB.Error{kind: :invalid_data}}`.
 
@@ -208,9 +215,8 @@ rows = LanceDB.Query.stream(LanceDB.Query.new(target, :scan, filter: "id <= 100"
 ```
 
 `Table.add/3` reads the source immediately and returns a `WriteResult`. It
-uses the stored writable fields. It uses the same producer loop as
-`Table.add(table,
-Source.rows(rows))`. The default is one commit. Use
+uses the stored schema. It uses the same producer loop as
+`Table.add(table, Source.rows(rows))`. The default is one commit. Use
 `commit: :batch` to keep confirmed earlier commits if a later batch fails.
 `Error.details` then includes inserted rows, confirmed commits, and the last
 confirmed version.
@@ -235,7 +241,7 @@ It uses one merge operation. The default key is `:id`; `:timeout_ms` and
 ```
 
 Use `on: [:tenant_id, :id]` for a composite key. Incoming keys must be
-unique, non-null strings or integers. Supply every writable table column with
+unique, non-null strings or integers. Supply every table column with
 matching types. Upserts replace complete rows. Rows absent from the incoming
 batch stay unchanged. Repeating a batch with the same keys adds no rows if
 existing keys are unique.
@@ -395,8 +401,8 @@ keep independently committed batches if a failure occurs. Single-commit
 imports abort on input or validation failures without committing partial
 rows. Producer exceptions return an error with kind `:source` after
 cancellation. A producer interrupted during the final commit might not know
-whether the commit succeeded. The native channel holds at most one pending
-input batch, in addition to native writer buffers.
+whether the commit succeeded. The native channel holds up to four pending
+input batches, in addition to native writer buffers.
 
 Aborted writes can leave unreferenced files for normal cleanup. Empty append
 makes no changes and returns version `nil`. Empty overwrite clears rows.
@@ -405,8 +411,7 @@ overwriting earlier batches.
 
 To observe native progress from another process, pass `progress: {pid, tag}`
 to `Table.add/3`. The recipient receives
-`{:lancedb_write_progress, tag,
-progress}`. Progress contains cumulative
+`{:lancedb_write_progress, tag, progress}`. Progress contains cumulative
 `output_rows`, `output_bytes`, `elapsed_ms`, nullable `total_rows`,
 `active_tasks`, `total_tasks`, and `done`. The tag can be any Elixir
 term, including a reference. Drain these messages regularly. `done` means

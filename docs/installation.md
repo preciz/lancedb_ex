@@ -82,7 +82,9 @@ and completed a write and query without Rust or credentials. The checks also
 verified connect/open deadlines, initial connection cache budgets, cache
 statistics, supervised caching, shared cache connections, background warming of
 two FTS indexes, shared-cache FTS queries, FTS query preparation, standard table
-optimization, and a production application release on each target.
+optimization, and a production application release on each target (these checks
+describe the pinned `v0.5.1` artifact and predate the `0.6.0` removals listed in
+[`CHANGELOG.md`](../CHANGELOG.md)).
 
 To use the released source with its verified archives, pin the Git dependency:
 
@@ -143,7 +145,6 @@ endpoint overrides, or application-specific environment defaults.
 ```
 
 For a local MinIO instance, also pass `"aws_endpoint"`,
-`"allow_http" =>
-"true"`, and
+`"allow_http" => "true"`, and
 `"aws_virtual_hosted_style_request" => "false"`. The package changes
 storage-option keys and values to strings.

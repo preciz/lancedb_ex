@@ -47,7 +47,8 @@ one field and unique field names. Both creation functions accept `:mode`.
 Appends and upserts use the stored schema. They accept nulls in the first
 row and integers for float columns. Nullable vector fields also accept
 nulls. Every record must contain every field. Use `nil` explicitly for
-nulls. Vector items must be numbers.
+nulls. Vectors accept lists of numbers or `{:binary, bytes}` packed
+native-endian binaries matching the column's element type.
 
 Vector dimensions must match the schema. Missing fields, extra fields,
 incompatible values, and nulls in required fields cause an error before the
@@ -61,8 +62,7 @@ All creation functions accept `storage_options: %{...}` and an explicit
 batches. Creation combines the connection's storage options with the
 supplied overrides. It keeps these options for remote locations, including
 when the connection is local. Reopen a custom location with
-`Connection.open_table(db, name, location:
-location)`. `mode: :exist_ok`
+`Connection.open_table(db, name, location: location)`. `mode: :exist_ok`
 opens it without changing settings or consuming input.
 
 Use `max_rows_per_file`, `max_rows_per_group`, and `max_bytes_per_file` to
@@ -172,8 +172,7 @@ fields accept `0..2^bits-1`. The package rejects floats, numeric strings,
 and integers outside these ranges. All integer widths support merge and
 upsert keys. For extreme integers in SQL expressions, cast a quoted decimal
 string to prevent SQL literal rounding. For example, use
-`arrow_cast('18446744073709551615',
-'UInt64')`.
+`arrow_cast('18446744073709551615', 'UInt64')`.
 
 Dates accept `Calendar.ISO` Date structs, `YYYY-MM-DD` strings, or epoch
 integers. `:date32` uses days since 1970-01-01. `:date64` uses milliseconds
@@ -417,8 +416,9 @@ a nanosecond column means one nanosecond before that origin. Strings must
 use `YYYY-MM-DDTHH:MM:SS`. They can include 1–9 fractional digits and the
 appropriate offset.
 
-Elixir date-time structs must use `Calendar.ISO`. The package encodes them
-as ISO strings, including when you write them to string columns.
+Elixir date-time structs must use `Calendar.ISO`. Use
+`DateTime.to_iso8601/1` or `NaiveDateTime.to_iso8601/1` when writing to
+`:string` columns.
 
 Values must fit the column's precision exactly. A millisecond field rejects
 a microsecond value with a nonzero sub-millisecond fraction. The package
@@ -440,8 +440,7 @@ for nanoseconds.
 Timestamp fields support explicit creation, empty tables, appends, upserts,
 conditional merges, literal updates, and B-tree indexing. SQL can also add
 timestamp columns. For example,
-`LanceDB.SchemaEvolution.add_columns(table, at:
-"to_timestamp_micros(0)")`
+`LanceDB.SchemaEvolution.add_columns(table, at: "to_timestamp_micros(0)")`
 adds a microsecond timestamp without a timezone. SQL expressions use the
 SDK's casting rules. Timestamp columns cannot be merge keys. Use strings or
 integers for merge keys.
@@ -516,8 +515,7 @@ All three operations return `{:ok, %LanceDB.WriteResult{}}` with the
 committed table version. They also work on empty tables. `add_columns/2`
 adds top-level names without dots. Rename, nullability, and drop operations
 accept nested paths as strings or atoms. Use backticks to quote names
-containing dots or backticks. For example, use `` "data.` child.with.dot`"
-``.
+containing dots or backticks. For example, use `` "data.`child.with.dot`" ``.
 
 Rename targets are leaf names without dots. Names must stay unique within
 each parent. Different parents can use the same child name. The package
