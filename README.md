@@ -6,12 +6,10 @@ This package embeds [LanceDB](https://lancedb.com/) in Elixir through Rustler.
 Use local files or S3-compatible object storage. A database server is not
 necessary. Supply your own vector embeddings.
 
-The Elixir package version is `0.6.0` (unreleased). Development source pins the
-Rust software development kit (SDK) to `0.41.0` (Lance `14.0.2`), and requires
-`LANCEDB_BUILD=true` until replacement immutable native artifacts are published
-and selected. Each native build has a separate immutable ID; the currently
-[selected native build](docs/installation.md#current-native-build) targets the
-`v0.5.1` release (`0.40.0` SDK).
+The Elixir package version is `0.6.0`. It pins the Rust software development kit
+(SDK) to `0.41.0` (Lance `14.0.2`). Each native build has a separate immutable
+ID; see the [selected native build](docs/installation.md#current-native-build)
+for the exact revision and verification status.
 
 ## Requirements
 
@@ -29,7 +27,7 @@ Add the package to `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:lancedb_ex, "~> 0.5.1"}
+    {:lancedb_ex, "~> 0.6.0"}
   ]
 end
 ```

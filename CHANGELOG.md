@@ -1,10 +1,6 @@
 # Changelog
 
-## 0.6.0 (Unreleased)
-
-Pending immutable native builds for LanceDB 0.41.0. Source checkouts require
-`LANCEDB_BUILD=true` until replacement precompiled native manifests are
-published and selected.
+## 0.6.0
 
 ### Added
 
@@ -39,6 +35,20 @@ published and selected.
 - Simplify the internal native/backend NIF dispatch layer to direct static calls
   (removing `apply/3` indirection), retire the legacy Elixir record-staging
   module, and use pre-interned static atoms in `wire.rs`.
+
+### Fixed
+
+- Reject nulls on writes targeting Lance `"legacy"` (`0.1`) storage format where
+  the v1 plain encoder would otherwise silently replace nulls with zero/false
+  values, preserving prior rows and table versions.
+- Support non-Latin-1 UTF-8 atom keys across row, columnar, struct, Arrow map,
+  and JSON object inputs, including duplicate-key collision detection.
+- Keep read admission permits and caller-death cancellation active through
+  `Query.all/1` row conversion before releasing and delivering replies.
+- Encode Arrow `Null` output columns (such as `select: [value: "NULL"]`) as
+  `nil`, propagate `packed_vectors: true` into nested list and struct vector
+  columns, and quote nested field paths properly in singleton `batch_search/3`
+  projections.
 
 ### Removed (Breaking)
 

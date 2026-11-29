@@ -1,5 +1,5 @@
 %{
-  "liblancedb_nif-v0.0.0+cb917f97b7878c5350f6da695b8c94e5b3a9f75c-nif-2.15-aarch64-apple-darwin.so.tar.gz" => "sha256:6e14dd090e2b0a010f76936e77a495977a186267e0300f94be422318d0a48706",
-  "liblancedb_nif-v0.0.0+cb917f97b7878c5350f6da695b8c94e5b3a9f75c-nif-2.15-aarch64-unknown-linux-gnu.so.tar.gz" => "sha256:45db3decd0ce35064989572e718fe026e34025eb51cd884fe18e6fc034abf15e",
-  "liblancedb_nif-v0.0.0+cb917f97b7878c5350f6da695b8c94e5b3a9f75c-nif-2.15-x86_64-unknown-linux-gnu.so.tar.gz" => "sha256:812c9716943544674f67b56e91b09cc689266f78fd9c8649dc663cf82f3fa78d",
+  "liblancedb_nif-v0.0.0+acb20805ccf6731c40e1cb4bafb0976bb3978ac1-nif-2.15-aarch64-apple-darwin.so.tar.gz" => "sha256:26d562d1ec5614c9e27c9b1f4ba6b2fd3b5764a13cfa4a40b3a4cbec19e77b10",
+  "liblancedb_nif-v0.0.0+acb20805ccf6731c40e1cb4bafb0976bb3978ac1-nif-2.15-aarch64-unknown-linux-gnu.so.tar.gz" => "sha256:f5c03db684234bb3f37f80730e84470f4db7216a884191e6fc23a6ba41b695bc",
+  "liblancedb_nif-v0.0.0+acb20805ccf6731c40e1cb4bafb0976bb3978ac1-nif-2.15-x86_64-unknown-linux-gnu.so.tar.gz" => "sha256:17f0337cacba3c47a57657d1da979d475d530e871b312697ed5dd91f581eb8b7",
 }

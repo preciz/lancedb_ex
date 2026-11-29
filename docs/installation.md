@@ -65,31 +65,28 @@ release.
 ### Current native build
 
 The selected native build is
-[`0.0.0+cb917f97b7878c5350f6da695b8c94e5b3a9f75c`](https://github.com/preciz/lancedb_ex/releases/tag/native-cb917f97b7878c5350f6da695b8c94e5b3a9f75c).
+[`0.0.0+acb20805ccf6731c40e1cb4bafb0976bb3978ac1`](https://github.com/preciz/lancedb_ex/releases/tag/native-acb20805ccf6731c40e1cb4bafb0976bb3978ac1).
 Its exact source revision is
-[`cb917f97b7878c5350f6da695b8c94e5b3a9f75c`](https://github.com/preciz/lancedb_ex/commit/cb917f97b7878c5350f6da695b8c94e5b3a9f75c).
-It uses SDK `0.40.0` and NIF ABI `2.15` (for the published `v0.5.1` release;
-unreleased source on `main` pins SDK `0.41.0` and requires `LANCEDB_BUILD=true`
-until replacement native builds are published and selected).
+[`acb20805ccf6731c40e1cb4bafb0976bb3978ac1`](https://github.com/preciz/lancedb_ex/commit/acb20805ccf6731c40e1cb4bafb0976bb3978ac1).
+It uses SDK `0.41.0` (Lance `14.0.2`) and NIF ABI `2.15`.
 The binaries include Rustls `0.23.46` and ChaCha20 `0.10.2`.
 
-All three targets passed their Rust and Elixir tests, including computed-column
-refresh jobs, scalar indexes, scoring controls, and list-element FTS. The
-[publication workflow](https://github.com/preciz/lancedb_ex/actions/runs/38918661882)
+All three targets passed their Rust and Elixir tests, including direct
+Arrow-BEAM codecs, columnar batches, packed binary vectors, scalar indexes,
+scoring controls, and list-element FTS. The
+[publication workflow](https://github.com/preciz/lancedb_ex/actions/runs/46290054395)
 also checked fresh consumers on all three targets. Each consumer downloaded the
 archive from the public default URL, checked its checksum, loaded the NIF,
 and completed a write and query without Rust or credentials. The checks also
-verified connect/open deadlines, initial connection cache budgets, cache
-statistics, supervised caching, shared cache connections, background warming of
-two FTS indexes, shared-cache FTS queries, FTS query preparation, standard table
-optimization, and a production application release on each target (these checks
-describe the pinned `v0.5.1` artifact and predate the `0.6.0` removals listed in
-[`CHANGELOG.md`](../CHANGELOG.md)).
+verified connect/open deadlines, initial connection cache budgets, per-open
+cache budgets, cache statistics, index prewarming, multi-column FTS queries,
+standard table optimization, and a production application release on each
+target.
 
 To use the released source with its verified archives, pin the Git dependency:
 
 ```elixir
-{:lancedb_ex, github: "preciz/lancedb_ex", tag: "v0.5.1"}
+{:lancedb_ex, github: "preciz/lancedb_ex", tag: "v0.6.0"}
 ```
 
 Then run `mix deps.get` and `mix compile`. This installation uses the
