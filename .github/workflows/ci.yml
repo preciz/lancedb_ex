@@ -18,7 +18,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
       - name: Install pinned RustSec scanner
         run: cargo install cargo-audit --version 0.22.2 --locked --no-default-features
       - name: Reject vulnerable locked dependencies
@@ -37,8 +39,9 @@ jobs:
         with:
           otp-version: '29'
           elixir-version: '1.20'
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: '1.100.1'
           components: rustfmt, clippy
       - uses: actions/cache@v4
         with:
@@ -86,7 +89,9 @@ jobs:
         with:
           otp-version: '29'
           elixir-version: '1.20'
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
       - uses: actions/cache@v4
         with:
           path: |
