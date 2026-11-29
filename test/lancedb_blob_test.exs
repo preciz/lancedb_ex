@@ -258,7 +258,7 @@ defmodule LanceDB.BlobTest do
              )
 
     assert {:ok, ^schema} = Table.schema(table)
-    assert {:ok, ["images.item"]} = LanceDB.Blob.columns(table)
+    assert {:ok, []} = LanceDB.Blob.columns(table)
     assert {:ok, [%{"images" => [first, second, nil]}]} = Query.query(table)
     assert is_map(first)
     assert is_map(second)

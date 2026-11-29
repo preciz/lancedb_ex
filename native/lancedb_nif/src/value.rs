@@ -18,7 +18,7 @@ pub(crate) fn normalize(value: &mut Value, field: &Field) -> Result<(), Failure>
         return normalize(value, &field.clone().with_data_type(item.as_ref().clone()));
     }
     if crate::blob::schema::is_input(field) {
-        crate::blob::schema::normalize(value)?;
+        crate::blob::schema::normalize(value, field)?;
     }
     if matches!(
         field.data_type(),

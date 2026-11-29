@@ -9,7 +9,7 @@ use std::sync::Arc;
 // Arrow row encoding supports lists but does not support maps.
 // Use the map key buffers as lists without copying them.
 // Keep dictionaries and nested fields.
-pub(super) fn key_type(data_type: &DataType) -> DataType {
+pub(crate) fn key_type(data_type: &DataType) -> DataType {
     let child = |field: &Arc<arrow_schema::Field>| {
         Arc::new(
             field
@@ -30,7 +30,7 @@ pub(super) fn key_type(data_type: &DataType) -> DataType {
     }
 }
 
-pub(super) fn canonical_keys(array: ArrayRef) -> Result<ArrayRef, Failure> {
+pub(crate) fn canonical_keys(array: ArrayRef) -> Result<ArrayRef, Failure> {
     macro_rules! float {
         ($type:ty) => {{
             let array = array

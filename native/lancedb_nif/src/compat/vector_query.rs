@@ -1,5 +1,8 @@
-//! SDK 0.40 batches downcast every floating query to float32. Keep its shared
-//! scan for float32, and plan typed searches independently for float16/float64.
+//! SDK 0.41 restricts VectorQuery builders to Float32 and batch planning
+//! downcasts every floating query to Float32. Keep the native builder and
+//! shared scan for Float32, while substituting typed Float16/Float64/UInt8
+//! query vectors and planning Float16/Float64 batches independently.
+use arrow_array::ArrayRef;
 use arrow_schema::DataType;
 use futures::{future::try_join_all, TryStreamExt};
 use lance_datafusion::exec::{analyze_plan, execute_plan};
@@ -20,20 +23,33 @@ use std::sync::Arc;
 
 pub(crate) struct Query {
     query: VectorQuery,
-    fallback: Option<Arc<dyn BaseTable>>,
+    typed_vectors: Option<Vec<ArrayRef>>,
+    table: Option<Arc<dyn BaseTable>>,
+    split_batch: bool,
 }
 
 impl Query {
-    pub(crate) fn new(table: &Table, query: VectorQuery, batch: bool) -> Self {
-        let vectors = &query.current_request().query_vector;
-        let fallback = (batch
-            && vectors.len() > 1
-            && matches!(
-                vectors[0].data_type(),
-                DataType::Float16 | DataType::Float64
-            ))
-        .then(|| table.base_table().clone());
-        Self { query, fallback }
+    pub(crate) fn new(
+        table: &Table,
+        query: VectorQuery,
+        typed_vectors: Option<Vec<ArrayRef>>,
+        batch: bool,
+    ) -> Self {
+        let split_batch = batch
+            && typed_vectors.as_ref().is_some_and(|vectors| {
+                vectors.len() > 1
+                    && matches!(
+                        vectors[0].data_type(),
+                        DataType::Float16 | DataType::Float64
+                    )
+            });
+        let base_table = typed_vectors.is_some().then(|| table.base_table().clone());
+        Self {
+            query,
+            typed_vectors,
+            table: base_table,
+            split_batch,
+        }
     }
 }
 
@@ -42,12 +58,20 @@ impl ExecutableQuery for Query {
         &self,
         options: QueryExecutionOptions,
     ) -> lancedb::Result<Arc<dyn ExecutionPlan>> {
-        let Some(table) = &self.fallback else {
+        let (Some(table), Some(vectors)) = (&self.table, &self.typed_vectors) else {
             return self.query.create_plan(options).await;
         };
         let mut request = self.query.current_request().clone();
-        let vectors = std::mem::take(&mut request.query_vector);
-        let plans = try_join_all(vectors.into_iter().map(|vector| {
+        if !self.split_batch {
+            request.query_vector = vectors.clone();
+            return table
+                .create_plan(
+                    &lancedb::table::query::AnyQuery::VectorQuery(request),
+                    options,
+                )
+                .await;
+        }
+        let plans = try_join_all(vectors.iter().cloned().map(|vector| {
             let mut request = request.clone();
             request.query_vector = vec![vector];
             let options = options.clone();
@@ -86,7 +110,7 @@ impl ExecutableQuery for Query {
         &self,
         options: QueryExecutionOptions,
     ) -> lancedb::Result<SendableRecordBatchStream> {
-        if self.fallback.is_none() {
+        if self.table.is_none() {
             return self.query.execute_with_options(options).await;
         }
         let plan = self.create_plan(options).await?;
@@ -99,7 +123,7 @@ impl ExecutableQuery for Query {
     }
 
     async fn explain_plan(&self, verbose: bool) -> lancedb::Result<String> {
-        if self.fallback.is_none() {
+        if self.table.is_none() {
             return self.query.explain_plan(verbose).await;
         }
         let plan = self.create_plan(QueryExecutionOptions::default()).await?;
@@ -111,7 +135,7 @@ impl ExecutableQuery for Query {
         &self,
         options: QueryExecutionOptions,
     ) -> lancedb::Result<String> {
-        if self.fallback.is_none() {
+        if self.table.is_none() {
             return self.query.analyze_plan_with_options(options).await;
         }
         let plan = self.create_plan(options).await?;

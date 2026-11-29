@@ -90,7 +90,7 @@ async fn prepare_scan(
         )
         .await?;
     if let Some(filter) = filter {
-        query = query.only_if(crate::compat::ngram::filter(filter)?);
+        query = query.only_if(filter);
     }
     if let Some(selection) = projection.selection {
         query = query.select(selection);
@@ -128,7 +128,7 @@ async fn prepare_text(
         .apply(table.query().full_text_search(fts))
         .limit(limit);
     if let Some(filter) = filter {
-        query = query.only_if(crate::compat::ngram::filter(filter)?);
+        query = query.only_if(filter);
     }
     let projection = options
         .projection
@@ -156,9 +156,8 @@ async fn prepare_vector(
     distance_type: Option<String>,
     controls: SearchControls,
 ) -> Result<PreparedQuery, Failure> {
-    let filter = filter.map(crate::compat::ngram::filter).transpose()?;
     let batch = input.batch_singleton();
-    let mut query = input
+    let (mut query, typed_vectors) = input
         .prepare(
             table,
             controls.vector_column.as_deref(),
@@ -212,9 +211,15 @@ async fn prepare_vector(
     }
 
     if let Some(hybrid) = controls.hybrid {
+        let vector = crate::compat::vector_query::Query::new(
+            table,
+            query.with_row_id(),
+            typed_vectors,
+            false,
+        );
         let (vector, text) = hybrid_queries(
             table,
-            query,
+            vector,
             &hybrid,
             selection,
             candidate_limit,
@@ -236,7 +241,7 @@ async fn prepare_vector(
     } else {
         query = crate::ranking::apply(query, &options.order_by);
         Ok(PreparedQuery::Vector(
-            crate::compat::vector_query::Query::new(table, query, batch.is_some()),
+            crate::compat::vector_query::Query::new(table, query, typed_vectors, batch.is_some()),
             projection.output,
         ))
     }
@@ -245,7 +250,9 @@ async fn prepare_vector(
 impl SearchControls {
     fn apply(&self, mut query: VectorQuery) -> Result<VectorQuery, Failure> {
         if let Some(nprobes) = self.nprobes {
-            query = query.nprobes(nprobes as usize);
+            query = query
+                .nprobes(nprobes as usize)
+                .map_err(Failure::from_error)?;
         }
         if let Some(probes) = self.probes {
             query = probes.apply(query)?;

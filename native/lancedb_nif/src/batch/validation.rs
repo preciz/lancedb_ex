@@ -9,7 +9,7 @@ use arrow_array::{
 use arrow_schema::{DataType, Field, SchemaRef};
 use std::{collections::HashSet, ops::Range};
 
-mod map_keys;
+pub(crate) mod map_keys;
 mod scalar;
 use map_keys::{canonical_keys, key_type};
 use scalar::Scalar;
@@ -210,12 +210,35 @@ impl Constraint {
                 let array = array.as_any().downcast_ref::<StructArray>().unwrap();
                 let data = array.column(0);
                 let uri = array.column(1).as_string::<i32>();
+                let range_cols = (array.num_columns() == 4).then(|| {
+                    (
+                        array
+                            .column(2)
+                            .as_primitive::<arrow_array::types::UInt64Type>(),
+                        array
+                            .column(3)
+                            .as_primitive::<arrow_array::types::UInt64Type>(),
+                    )
+                });
                 for row in range.filter(|row| !array.is_null(*row)) {
                     if data.is_null(row) == uri.is_null(row) {
                         return Err("Blob values must supply exactly one of data or uri; use nil for a null blob".into());
                     }
                     if !uri.is_null(row) && uri.value(row).trim().is_empty() {
                         return Err("Blob URI must be a non-empty UTF-8 string".into());
+                    }
+                    if let Some((position, size)) = range_cols {
+                        if position.is_null(row) != size.is_null(row) {
+                            return Err("Blob range must set both position and size".into());
+                        }
+                        if !position.is_null(row) {
+                            if uri.is_null(row) {
+                                return Err("Blob range requires a URI".into());
+                            }
+                            if size.value(row) == 0 {
+                                return Err("Blob range size must be positive".into());
+                            }
+                        }
                     }
                 }
             }
@@ -260,12 +283,14 @@ fn validate_dictionary<K: ArrowDictionaryKeyType>(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn validate(batch: &RecordBatch) -> Result<(), Failure> {
     Validation::prepare(batch.schema())?.validate(batch)
 }
 
 // Row conversion must guard the SDK's unchecked JSONB decoder, including IPC
 // imports and existing datasets. Other output values retain Arrow's semantics.
+#[cfg(test)]
 pub(crate) fn validate_json(batch: &RecordBatch) -> Result<(), Failure> {
     Validation::prepare_checks(batch.schema(), false)?.validate(batch)
 }

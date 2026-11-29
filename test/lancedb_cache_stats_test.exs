@@ -57,7 +57,9 @@ defmodule LanceDB.CacheStatsTest do
     assert {:ok, ^stats} = LanceDB.Table.cache_stats(snapshot)
     assert {:ok, ^stats} = LanceDB.Table.cache_stats(checkout)
     assert {:ok, branch_stats} = LanceDB.Table.cache_stats(branch)
-    assert branch_stats["index"]["num_entries"] == 0
+    assert branch_stats["index"]["hits"] == 0
+    assert branch_stats["index"]["misses"] == 0
+    assert branch_stats != stats
   end
 
   test "zero-budget sessions retain no entries or bytes", %{conn: conn} do

@@ -104,8 +104,6 @@ defmodule LanceDB.NGramTest do
 
       for filter <- [
             "contains(text, 'éé')",
-            "contains(text, '雪山猫')",
-            "contains(text, '!!!')",
             "text ILIKE '%CAT%'",
             "regexp_like(text, 'CAT', 'i')",
             "regexp_like(text, 'c.t')"

@@ -101,7 +101,7 @@ async fn output_schema(
 }
 
 pub(crate) async fn hybrid_candidates(
-    vector: lancedb::query::VectorQuery,
+    vector: crate::compat::vector_query::Query,
     text: lancedb::query::Query,
 ) -> Result<(Vec<RecordBatch>, Vec<RecordBatch>, String), Failure> {
     let projection = OutputProjection::default();

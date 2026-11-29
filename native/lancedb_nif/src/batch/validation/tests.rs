@@ -261,7 +261,7 @@ fn required_children_are_checked_only_when_their_parent_is_present() {
 
 #[test]
 fn blob_inputs_enforce_the_same_exclusive_payload_rule_as_rows() {
-    use arrow_array::{LargeBinaryArray, StringArray};
+    use arrow_array::{LargeBinaryArray, StringArray, UInt64Array};
     let field = lancedb::blob("payload", true);
     let DataType::Struct(fields) = field.data_type() else {
         panic!("blob must be a struct")
@@ -270,21 +270,57 @@ fn blob_inputs_enforce_the_same_exclusive_payload_rule_as_rows() {
         Some(b"data".as_slice()),
         None,
         None,
+        None,
+        Some(b"data".as_slice()),
+        None,
+        None,
         Some(b"data".as_slice()),
     ]));
     let uri: ArrayRef = Arc::new(StringArray::from(vec![
         None,
         Some("https://example.test/blob"),
+        Some("https://example.test/blob"),
         Some(" "),
         Some("https://example.test/blob"),
+        Some("https://example.test/blob"),
+        Some("https://example.test/blob"),
+        None,
     ]));
-    let array: ArrayRef = Arc::new(StructArray::new(fields.clone(), vec![data, uri], None));
+    let position: ArrayRef = Arc::new(UInt64Array::from(vec![
+        None,
+        None,
+        Some(4),
+        None,
+        None,
+        Some(4),
+        Some(0),
+        Some(0),
+    ]));
+    let size: ArrayRef = Arc::new(UInt64Array::from(vec![
+        None,
+        None,
+        Some(8),
+        None,
+        None,
+        None,
+        Some(0),
+        Some(4),
+    ]));
+    let array: ArrayRef = Arc::new(StructArray::new(
+        fields.clone(),
+        vec![data, uri, position, size],
+        None,
+    ));
     let schema = Arc::new(Schema::new(vec![field]));
     let batch = RecordBatch::try_new(schema.clone(), vec![array]).unwrap();
     let plan = Validation::prepare(schema).unwrap();
-    assert!(plan.validate(&batch.slice(0, 2)).is_ok());
-    assert!(plan.validate(&batch.slice(2, 1)).is_err());
-    assert!(plan.validate(&batch.slice(3, 1)).is_err());
+    assert!(plan.validate(&batch.slice(0, 3)).is_ok());
+    for invalid in 3..8 {
+        assert!(
+            plan.validate(&batch.slice(invalid, 1)).is_err(),
+            "{invalid}"
+        );
+    }
 }
 
 #[test]
