@@ -15,9 +15,6 @@ defmodule LanceDB.Source do
   Structured `LanceDB.Error` exceptions retain their kind and details when input
   consumption or cleanup fails. Other producer exceptions become errors with
   kind `:source`.
-
-  For a table with computed columns, omit those fields and obtain an input schema
-  with `LanceDB.Table.write_schema/1`; `Table.schema/1` includes the read-only fields.
   """
   alias LanceDB.{Batch, Schema}
   @enforce_keys [:kind, :data]
@@ -80,7 +77,7 @@ defmodule LanceDB.Source do
 
   def check_schema(table, %__MODULE__{schema: schema}) do
     with {:ok, json} <- LanceDB.Backend.get_schema_json(table),
-         {:ok, stored} <- SchemaCodec.decode_write_schema(json) do
+         {:ok, stored} <- SchemaCodec.decode(json) do
       if schema.fields == stored.fields,
         do: :ok,
         else:

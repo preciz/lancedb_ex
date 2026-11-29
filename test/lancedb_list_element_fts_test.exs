@@ -153,11 +153,6 @@ defmodule LanceDB.ListElementFTSTest do
     query = match("alpha", "docs.content")
     assert {:ok, rows} = Query.full_text_search(table, query, columns: [:id])
     assert hits(rows) == [{1, [0, 0]}, {1, [1, 1]}, {2, [2, 0]}]
-
-    assert {:ok, prepared} = FTS.prepare(table, "alpha", column: "docs.content")
-    query = FTS.match(prepared, column: "docs.content", document_granularity: :list_element)
-    assert {:ok, rows} = Query.full_text_search(table, query, columns: [:id])
-    assert hits(rows) == [{1, [0, 0]}, {1, [1, 1]}, {2, [2, 0]}]
   end
 
   test "element indexes survive reopening, writes, deletes and optimization", %{
@@ -232,33 +227,16 @@ defmodule LanceDB.ListElementFTSTest do
     refute Enum.any?(rows, &Map.has_key?(&1, "_doc_index"))
   end
 
-  test "prepared fuzzy terms keep their granularity on every generated leaf", %{table: table} do
-    create_index(table)
-    assert {:ok, prepared} = FTS.prepare("alpa beta", analyzer: @analyzer)
-
-    query =
-      FTS.match(prepared,
-        column: :docs,
-        document_granularity: :list_element,
-        fuzziness: 1,
-        operator: :and
-      )
-
-    assert {:ok, rows} = Query.full_text_search(table, query)
-    assert hits(rows) == [{1, [0]}]
-  end
-
-  test "hybrid queries reject explicit and inferred element hits before calling rerankers", %{
+  test "hybrid queries reject explicit and inferred element hits", %{
     table: table
   } do
     create_index(table)
 
-    for text <- [match("alpha"), FTS.match("alpha", column: :docs), "alpha"],
-        reranker <- [:rrf, fn _, _ -> flunk("element hits reached hybrid reranking") end] do
+    for text <- [match("alpha"), FTS.match("alpha", column: :docs), "alpha"] do
       query =
         Query.new(table)
         |> Query.hybrid([1.0, 0.0], text)
-        |> Query.options(reranker: reranker, text_column: :docs)
+        |> Query.options(text_column: :docs)
 
       assert {:error, %Error{kind: :unsupported, message: message}} = Query.all(query)
       assert message =~ "row-granularity"
@@ -327,8 +305,7 @@ defmodule LanceDB.ListElementFTSTest do
                analyzer: @analyzer
              )
 
-    assert {:ok, prepared} = FTS.prepare(table, "alpha", column: column)
-    query = FTS.match(prepared, column: column, document_granularity: :list_element)
+    query = FTS.match("alpha", column: column, document_granularity: :list_element)
     assert {:ok, rows} = Query.full_text_search(table, query, columns: [:id])
     assert hits(rows) == [{1, [0]}]
   end

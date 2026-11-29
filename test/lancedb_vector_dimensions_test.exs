@@ -37,9 +37,7 @@ defmodule LanceDB.VectorDimensionsTest do
              Query.search(table, [1, 0, 0], bypass_vector_index: true)
 
     assert {:error, %Error{kind: :invalid_data, message: ^message}} =
-             Query.hybrid_search(table, [1, 0, 0], "hello",
-               reranker: fn _, _ -> flunk("invalid dimensions must fail before reranking") end
-             )
+             Query.hybrid_search(table, [1, 0, 0], "hello")
   end
 
   test "nested single and multivector columns report dimensions in both selection modes", %{

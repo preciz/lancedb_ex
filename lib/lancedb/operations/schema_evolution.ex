@@ -10,12 +10,6 @@ defmodule LanceDB.Operations.SchemaEvolution do
     Backend.add_columns(table, column_expressions!(expressions))
   end
 
-  @spec add_computed_columns(LanceDB.Table.t(), map() | list()) ::
-          LanceDB.Native.result(LanceDB.Native.version_output())
-  def add_computed_columns(table, expressions) do
-    Backend.add_computed_columns(table, column_expressions!(expressions))
-  end
-
   defp column_expressions!(expressions) do
     expressions = evolution_pairs!(expressions)
 

@@ -120,23 +120,6 @@ defmodule LanceDB.QueryRequestTest do
     end
 
     assert_raise ArgumentError, fn -> Definition.new(:scan, wand_factor: 1) end
-
-    assert_raise ArgumentError, fn ->
-      Definition.new({:hybrid, [1, 0], "term"}, reranker: fn _, _ -> [] end, rrf_k: 4)
-    end
-  end
-
-  test "callbacks remain outside the native request" do
-    callback = fn _, _ -> [] end
-
-    plan =
-      Definition.new({:hybrid, [1, 0], "term"}, reranker: callback, order_by: [asc: :id])
-      |> Request.compile()
-
-    assert plan.reranker == callback
-    assert plan.request.controls.hybrid.custom
-    refute Map.has_key?(plan.request, :reranker)
-    assert is_binary(JSON.encode!(plan.request))
   end
 
   test "scoring projection is a shared boolean control retained across source changes" do

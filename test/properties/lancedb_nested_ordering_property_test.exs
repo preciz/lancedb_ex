@@ -63,11 +63,6 @@ defmodule LanceDB.NestedOrderingPropertyTest do
       if rows != [], do: assert({:ok, _} = Table.add(table, rows))
       assert {:ok, :created} = Index.create(table, :text, type: :fts)
 
-      callback = fn vector, text ->
-        Enum.uniq_by(vector ++ text, & &1["_rowid"])
-        |> Enum.map(&Map.put(&1, "_relevance_score", 1))
-      end
-
       for {projection, expected} <- [
             {[], expected},
             {[columns: [:id]], expected},
@@ -77,8 +72,7 @@ defmodule LanceDB.NestedOrderingPropertyTest do
             [],
             [vector: [0, 0]],
             [text: "elixir"],
-            [vector: [0, 0], text: "elixir"],
-            [vector: [0, 0], text: "elixir", reranker: callback]
+            [vector: [0, 0], text: "elixir"]
           ] do
         opts =
           source ++

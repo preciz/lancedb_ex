@@ -162,7 +162,7 @@ defmodule LanceDB.ArchitectureTest do
       table
       |> Query.new()
       |> Query.hybrid([1, 0], LanceDB.FTS.match("elixir"))
-      |> Query.options(normalize: :rank)
+      |> Query.options(rrf_k: 30)
       |> Query.limit(1)
 
     assert {:ok, [%{"id" => 1}]} = Query.all(hybrid)

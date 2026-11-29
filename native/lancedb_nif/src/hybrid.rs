@@ -17,8 +17,6 @@ pub(crate) struct HybridControls {
     pub(crate) column: Option<String>,
     pub(crate) wand_factor: Option<f32>,
     pub(crate) rrf_k: f32,
-    pub(crate) normalize: String,
-    pub(crate) custom: bool,
 }
 
 /// The same final-result contract is used by RRF, callbacks and diagnostics.
@@ -31,7 +29,7 @@ pub(crate) struct HybridResultPlan {
 }
 
 pub(crate) struct HybridPlan {
-    pub(crate) vector: lancedb::query::VectorQuery,
+    pub(crate) vector: crate::compat::vector_query::Query,
     pub(crate) text: lancedb::query::Query,
     pub(crate) result: HybridResultPlan,
 }
@@ -87,23 +85,6 @@ impl HybridCandidates {
             })?;
         plan.finish(batch)
     }
-
-    pub(crate) fn callback_inputs(
-        &self,
-        plan: &HybridResultPlan,
-    ) -> Result<(String, String), Failure> {
-        Ok((
-            candidate_json(&self.vector, "_distance", plan)?,
-            candidate_json(&self.text, "_score", plan)?,
-        ))
-    }
-
-    pub(crate) fn merge(self) -> Result<RecordBatch, Failure> {
-        let (vector, text) = aligned_channels(self.vector, self.text)?;
-        RRFReranker::default()
-            .merge_results(vector, text)
-            .map_err(Failure::from_error)
-    }
 }
 
 impl HybridResultPlan {
@@ -148,38 +129,17 @@ pub(crate) fn with_scores(
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(Failure::from_error)
 }
 
-fn candidate_json(
-    batches: &[RecordBatch],
-    score: &str,
-    plan: &HybridResultPlan,
-) -> Result<String, Failure> {
-    let schema = batches.first().ok_or("Missing channel schema")?.schema();
-    let batch = arrow::compute::concat_batches(&schema, batches).map_err(Failure::from_error)?;
-    let batch = crate::ranking::normalize(batch, score, plan.controls.normalize == "rank")?;
-    let projection = plan.projection.columns.as_ref().map(|columns| {
-        let mut columns: Vec<_> = columns
-            .iter()
-            .filter(|(_, name)| !["_rowid", "_relevance_score"].contains(&name.as_str()))
-            .cloned()
-            .collect();
-        columns.push(("_rowid".into(), "_rowid".into()));
-        columns.push((score.into(), score.into()));
-        columns
-    });
-    crate::codec::batches_to_json(vec![project(batch, &projection.into())?])
-}
-
 // Execute both channels and align their data columns, including empty results,
 // before calling the SDK's RRF reranker, which only needs ranks and row IDs.
 pub(crate) async fn hybrid_queries(
     table: &lancedb::Table,
-    vector: lancedb::query::VectorQuery,
+    vector: crate::compat::vector_query::Query,
     hybrid: &HybridControls,
     selection: Option<Select>,
     limit: usize,
     filter: Option<String>,
     read: ReadControls,
-) -> Result<(lancedb::query::VectorQuery, lancedb::query::Query), Failure> {
+) -> Result<(crate::compat::vector_query::Query, lancedb::query::Query), Failure> {
     let mut text = table
         .query()
         .full_text_search(
@@ -216,11 +176,11 @@ pub(crate) async fn hybrid_queries(
     // keeps its SQL prefilter so text matches are not lost before fusion.
     let mut read = read;
     read.prefilter = true;
-    Ok((vector.with_row_id(), read.apply(text).with_row_id()))
+    Ok((vector, read.apply(text).with_row_id()))
 }
 
 pub(crate) async fn hybrid_plan(
-    vector: lancedb::query::VectorQuery,
+    vector: crate::compat::vector_query::Query,
     text: lancedb::query::Query,
     result: &HybridResultPlan,
     verbose: bool,
@@ -235,19 +195,10 @@ pub(crate) async fn hybrid_plan(
                 Failure::from_error(e).context(message)
             },
         )?;
-    let ranking = if hybrid.custom {
-        "custom Elixir callback"
-    } else {
-        "RRF"
-    };
-    let fusion = if hybrid.custom {
-        format!("custom Elixir reranking (limit={limit})")
-    } else {
-        format!(
-            "reciprocal rank fusion (rrf_k={}, limit={limit})",
-            hybrid.rrf_k
-        )
-    };
+    let fusion = format!(
+        "reciprocal rank fusion (rrf_k={}, limit={limit})",
+        hybrid.rrf_k
+    );
     let row_id = if read.with_row_id { "retain" } else { "remove" };
     let scoring = if read.disable_scoring_autoprojection {
         "include _relevance_score only when projected"
@@ -255,13 +206,13 @@ pub(crate) async fn hybrid_plan(
         "add _relevance_score"
     };
     Ok(format!(
-        "Vector channel:\n{vector}\nFull-text channel:\n{text}\nFusion: {fusion}\nReranker: {ranking}, normalization={}\nFinal ordering: {:?}\nPagination: offset={}, candidate_limit={}\nOutput: align channel columns, {scoring}, {row_id} _rowid\n",
-        hybrid.normalize, result.order_by, read.offset, limit + read.offset
+        "Vector channel:\n{vector}\nFull-text channel:\n{text}\nFusion: {fusion}\nReranker: RRF\nFinal ordering: {:?}\nPagination: offset={}, candidate_limit={}\nOutput: align channel columns, {scoring}, {row_id} _rowid\n",
+        result.order_by, read.offset, limit + read.offset
     ))
 }
 
 pub(crate) async fn collect_channels(
-    vector: lancedb::query::VectorQuery,
+    vector: crate::compat::vector_query::Query,
     text: lancedb::query::Query,
 ) -> Result<(Vec<RecordBatch>, Vec<RecordBatch>), Failure> {
     let (vector_stream, text_stream) = futures::try_join!(vector.execute(), text.execute())

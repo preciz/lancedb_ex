@@ -137,10 +137,7 @@ defmodule LanceDB.AdvancedFTSTest do
 
       for query <- [
             table |> Query.new() |> Query.text(text),
-            hybrid,
-            Query.options(hybrid,
-              reranker: fn _, _ -> flunk("invalid input reached reranker") end
-            )
+            hybrid
           ] do
         assert {:error, %LanceDB.Error{kind: :execution, operation: :analyze, message: message}} =
                  Query.analyze(query)

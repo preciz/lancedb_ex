@@ -106,59 +106,6 @@ defmodule LanceDB.ScoringProjectionTest do
     end
   end
 
-  test "custom rerankers still receive channel scores and control the final ordering", %{
-    table: table
-  } do
-    parent = self()
-
-    callback = fn vector, text ->
-      send(parent, {:candidates, vector, text})
-
-      (vector ++ text)
-      |> Enum.uniq_by(& &1["_rowid"])
-      |> Enum.reverse()
-      |> Enum.with_index()
-      |> Enum.map(fn {row, index} -> %{_rowid: row["_rowid"], _relevance_score: index + 1} end)
-    end
-
-    for normalize <- [:score, :rank],
-        projection <- [[], [columns: [:id]], [select: [item: "id"]]],
-        channels <- [[], [distance_range: {1000, nil}], [filter: "id < 0"]] do
-      query =
-        Query.new(
-          table,
-          {:hybrid, [0, 0], "needle"},
-          [reranker: callback, normalize: normalize, text_column: :text, limit: 3] ++
-            projection ++ channels
-        )
-
-      assert {:ok, baseline} = Query.all(query)
-      hidden = Query.options(query, disable_scoring_autoprojection: true)
-      expected = Enum.map(baseline, &Map.delete(&1, "_relevance_score"))
-      assert {:ok, ^expected} = Query.all(hidden)
-      assert_output(hidden, expected)
-      assert {:ok, analysis} = Query.analyze(hidden)
-      assert analysis =~ "custom Elixir callback"
-      assert analysis =~ "Output: rows=#{length(expected)}"
-    end
-
-    assert_receive {:candidates, [_ | _] = vector, [_ | _] = text}
-    assert Enum.all?(vector, &(is_number(&1["_distance"]) and is_integer(&1["_rowid"])))
-    assert Enum.all?(text, &(is_number(&1["_score"]) and is_integer(&1["_rowid"])))
-
-    query = Query.new(table, {:hybrid, [0, 0], "needle"}, reranker: callback, text_column: :text)
-
-    explicit =
-      Query.options(query,
-        columns: [:id, :_relevance_score],
-        disable_scoring_autoprojection: true
-      )
-
-    assert {:ok, [_ | _] = rows} = Query.all(explicit)
-    assert Enum.all?(rows, &(Enum.sort(Map.keys(&1)) == ["_relevance_score", "id"]))
-    assert_output(explicit, rows)
-  end
-
   test "empty results have the same score-free output schema as nonempty results", %{table: table} do
     for {query, _score} <- searches(table) do
       hidden = Query.options(query, columns: [:id], disable_scoring_autoprojection: true)

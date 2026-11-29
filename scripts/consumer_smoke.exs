@@ -36,135 +36,34 @@ try do
 
   {:ok, :created} = LanceDB.Index.create(table, :name, type: :fts, name: "names_idx")
   {:ok, :created} = LanceDB.Index.create(table, :text, type: :fts, name: "text_idx")
-  cache = LanceDB.ConsumerSmoke.TableCache
-  indexes = ["names_idx", "text_idx"]
 
-  {:ok, supervisor} =
-    Supervisor.start_link(
-      [
-        {LanceDB.TableCache,
-         name: cache,
-         uri: path,
-         index_cache_size_bytes: 16 * 1024 * 1024,
-         metadata_cache_size_bytes: 1024 * 1024,
-         read_consistency_interval_ms: 0}
-      ],
-      strategy: :one_for_one
+  {:ok, warm_table} =
+    LanceDB.Connection.open_table(db, "items",
+      index_cache_size_bytes: 16 * 1024 * 1024,
+      metadata_cache_size_bytes: 8 * 1024 * 1024,
+      timeout_ms: 10_000
     )
 
-  try do
-    if function_exported?(LanceDB.TableCache, :connection, 1) do
-      {:ok, conn} = apply(LanceDB.TableCache, :connection, [cache])
-      {:ok, ^conn} = apply(LanceDB.TableCache, :connection, [cache, [timeout_ms: 10_000]])
-      {:ok, _} = LanceDB.Connection.create_table(conn, "from_cache", [%{id: 3}])
-      {:ok, created} = LanceDB.TableCache.fetch(cache, "from_cache")
-      {:ok, [%{"id" => 3}]} = LanceDB.Query.query(created)
-      {:ok, ["from_cache", "items"]} = LanceDB.Connection.table_names(conn)
-      IO.puts("Shared cache connection, direct creation and cached fetch passed.")
-    end
+  {:ok, :prewarmed} = LanceDB.Index.prewarm(warm_table, "text_idx")
 
-    {:ok, :scheduled} = LanceDB.TableCache.prewarm(cache, "items", indexes: indexes)
-    {:ok, cached} = LanceDB.TableCache.fetch(cache, "items", timeout_ms: 10_000)
-    deadline = System.monotonic_time(:millisecond) + 10_000
-
-    Stream.repeatedly(fn ->
-      {:ok, statuses} = LanceDB.TableCache.status(cache, "items")
-      statuses
-    end)
-    |> Enum.find(fn statuses ->
-      for {_name, %LanceDB.TableCache.Warming{status: :failed, error: error}} <- statuses,
-          do: raise(error)
-
-      cond do
-        Enum.all?(indexes, &match?(%LanceDB.TableCache.Warming{status: :completed}, statuses[&1])) ->
-          true
-
-        System.monotonic_time(:millisecond) >= deadline ->
-          raise "Consumer index warming timed out: #{inspect(statuses)}"
-
-        true ->
-          Process.sleep(10)
-          false
-      end
-    end)
-
-    {:ok, ^cached} = LanceDB.TableCache.fetch(cache, "items")
-    {:ok, before_query} = LanceDB.Table.cache_stats(cached)
-    true = before_query["index"]["num_entries"] > 0
-
-    {:ok, [%{"id" => 1}]} =
-      LanceDB.Query.full_text_search(
-        cached,
-        LanceDB.FTS.multi_match("Elixir", [:name, :text]),
-        columns: [:id]
-      )
-
-    {:ok, after_query} = LanceDB.Table.cache_stats(cached)
-    true = after_query["index"]["hits"] > before_query["index"]["hits"]
-
-    IO.puts(
-      "Supervised table cache, background multi-index warming and shared-cache FTS query passed."
+  {:ok, [%{"id" => 1}]} =
+    LanceDB.Query.full_text_search(
+      warm_table,
+      LanceDB.FTS.multi_match("Elixir", [:name, :text]),
+      columns: [:id]
     )
 
-    # Older Hex packages have no preparation API; newer wrappers may still
-    # select an older NIF. Only a successful native call establishes support.
-    preparation_available? =
-      if function_exported?(LanceDB.FTS, :prepare, 1) do
-        try do
-          {:ok, _} = apply(LanceDB.FTS, :prepare, [""])
-          true
-        catch
-          :error, :nif_not_loaded -> false
-        end
-      else
-        false
-      end
+  {:ok, %{"index" => %{"num_entries" => entries}}} = LanceDB.Table.cache_stats(warm_table)
+  true = entries > 0
+  IO.puts("Multi-column FTS query and index prewarming passed.")
 
-    if preparation_available? do
-      {:ok, prepared} = apply(LanceDB.FTS, :prepare, [cached, "ELIXR", [index: "text_idx"]])
-      1 = apply(LanceDB.FTS, :term_count, [prepared])
+  {:ok, %{"compaction" => compaction, "cleanup" => cleanup}} =
+    LanceDB.Maintenance.optimize(table)
 
-      {:ok, [%{"id" => 1}]} =
-        LanceDB.Query.full_text_search(
-          cached,
-          LanceDB.FTS.match(prepared, column: :text, fuzziness: 1),
-          columns: [:id]
-        )
-
-      {:ok, explicit} = apply(LanceDB.FTS, :prepare, ["ELIXR"])
-      ^prepared = explicit
-      IO.puts("Explicit and saved-analyzer FTS preparation and normalized fuzzy query passed.")
-    else
-      IO.puts("FTS preparation checks skipped: unavailable in this native build.")
-    end
-
-    optimization_available? =
-      if function_exported?(LanceDB.Native, :optimize, 2) do
-        try do
-          apply(LanceDB.Native, :optimize, [nil, make_ref()])
-          raise "Native optimization accepted an invalid table resource"
-        catch
-          :error, :badarg -> true
-          :error, :nif_not_loaded -> false
-        end
-      else
-        false
-      end
-
-    if optimization_available? do
-      {:ok, %{"compaction" => compaction, "cleanup" => cleanup}} =
-        apply(LanceDB.Maintenance, :optimize, [cached])
-
-      true = is_integer(compaction["fragments_removed"])
-      0 = cleanup["old_versions"]
-      {:ok, 2} = LanceDB.Table.count_rows(cached)
-      IO.puts("Standard table optimization, statistics and retained rows passed.")
-    else
-      IO.puts("Standard optimization checks skipped: unavailable in this native build.")
-    end
-  after
-    Supervisor.stop(supervisor)
-  end
+  true = is_integer(compaction["fragments_removed"])
+  0 = cleanup["old_versions"]
+  {:ok, 2} = LanceDB.Table.count_rows(table)
+  IO.puts("Standard table optimization, statistics and retained rows passed.")
 after
   File.rm_rf!(path)
 end
