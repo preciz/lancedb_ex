@@ -2,7 +2,7 @@ defmodule LanceDB.Write do
   @moduledoc false
 
   import LanceDB.Options, only: [filter!: 1, column_name!: 1, column_names!: 1]
-  alias LanceDB.{Backend, Ingestion, Records}
+  alias LanceDB.{Backend, Ingestion}
 
   @spec delete(LanceDB.Table.t(), String.t() | LanceDB.Expr.t(), keyword()) ::
           LanceDB.Native.result(LanceDB.Native.counts_output())
@@ -100,12 +100,53 @@ defmodule LanceDB.Write do
     {:sql, filter!(expression) || raise(ArgumentError, "SQL update expressions cannot be nil")}
   end
 
-  defp update_value!(value) do
-    case Records.validate([%{value: value}], :typed, false) do
-      :ok -> {:literal, value |> Records.json_value!() |> JSON.encode!()}
-      {:error, reason} -> raise ArgumentError, reason
-    end
+  defp update_value!(value), do: {:literal, value |> literal_value!() |> JSON.encode!()}
+
+  defp literal_value!(nil), do: nil
+  defp literal_value!(value) when is_boolean(value) or is_float(value), do: value
+
+  defp literal_value!(value)
+       when is_integer(value) and value >= -9_223_372_036_854_775_808 and
+              value <= 18_446_744_073_709_551_615,
+       do: value
+
+  defp literal_value!(value) when is_binary(value),
+    do: %{"__lancedb_binary__" => Base.encode16(value, case: :lower)}
+
+  defp literal_value!(%Date{calendar: Calendar.ISO} = value), do: Date.to_iso8601(value)
+  defp literal_value!(%Time{calendar: Calendar.ISO} = value), do: Time.to_iso8601(value)
+  defp literal_value!(%DateTime{calendar: Calendar.ISO} = value), do: DateTime.to_iso8601(value)
+
+  defp literal_value!(%NaiveDateTime{calendar: Calendar.ISO} = value),
+    do: NaiveDateTime.to_iso8601(value)
+
+  defp literal_value!(%LanceDB.JSON{value: value}),
+    do: %{"__lancedb_json__" => LanceDB.JSON.encode!(value)}
+
+  defp literal_value!(%LanceDB.Blob.Reference{uri: uri}),
+    do: %{"data" => nil, "uri" => literal_value!(LanceDB.Options.string!(uri, "blob URI"))}
+
+  defp literal_value!({key, value}), do: [literal_value!(key), literal_value!(value)]
+  defp literal_value!(values) when is_list(values), do: Enum.map(values, &literal_value!/1)
+
+  defp literal_value!(value) when is_map(value) and not is_struct(value) do
+    normalized =
+      Enum.reduce(value, %{}, fn {key, entry}, acc ->
+        if not (is_atom(key) or is_binary(key)),
+          do: raise(ArgumentError, "record keys must be unique strings or atoms")
+
+        key = to_string(key)
+
+        if Map.has_key?(acc, key),
+          do: raise(ArgumentError, "record keys must be unique strings or atoms")
+
+        Map.put(acc, key, literal_value!(entry))
+      end)
+
+    normalized
   end
+
+  defp literal_value!(_), do: raise(ArgumentError, "unsupported literal update value")
 
   @spec merge(LanceDB.Table.t(), [map()] | LanceDB.Source.t(), keyword()) ::
           LanceDB.Backend.result(LanceDB.Backend.write_output())

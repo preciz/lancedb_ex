@@ -251,8 +251,9 @@ defmodule LanceDB.PropertyTest do
 
   property "atom and string aliases cannot silently overwrite fields" do
     check all(name <- member_of([:id, :text, :vector, :雪]), left <- text(), right <- text()) do
-      assert {:error, _} =
-               LanceDB.Records.validate([%{name => left, Atom.to_string(name) => right}])
+      row = %{name => left, Atom.to_string(name) => right}
+      schema = LanceDB.Schema.new([{name, :string}])
+      assert {:error, _} = LanceDB.Batch.from_rows([row], schema)
 
       assert_raise ArgumentError, fn ->
         LanceDB.Schema.new([{name, :string}, {Atom.to_string(name), :int64}])

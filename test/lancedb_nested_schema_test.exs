@@ -292,7 +292,9 @@ defmodule LanceDB.NestedSchemaTest do
     assert {:ok, [%{"data" => ^value}]} = LanceDB.Query.query(table)
   end
 
-  test "nested schema definitions reject invalid child types, names and options" do
+  test "nested schema definitions reject invalid child types, names and options", %{path: path} do
+    {:ok, conn} = LanceDB.connect(path)
+
     for type <- [
           {:list, :unknown},
           {:list, :string, nullable: false},
@@ -307,9 +309,17 @@ defmodule LanceDB.NestedSchemaTest do
       end
     end
 
-    assert {:error, _} = LanceDB.Records.prepare([%{data: %{value: 1}}], :infer)
-    assert {:error, _} = LanceDB.Records.prepare([%{data: ["text"]}], :infer)
-    assert {:error, _} = LanceDB.Records.prepare([%{data: [%URI{}]}], :typed)
+    assert {:error, _} =
+             LanceDB.Connection.create_table(conn, "bad_infer_map", [%{data: %{value: 1}}])
+
+    assert {:error, _} =
+             LanceDB.Connection.create_table(conn, "bad_infer_list", [%{data: ["text"]}])
+
+    assert {:error, _} =
+             LanceDB.Batch.from_rows(
+               [%{data: [%URI{}]}],
+               LanceDB.Schema.new(data: {:list, {:struct, host: :string}})
+             )
   end
 
   property("nested records retain values across inserts, literal updates and streaming") do
