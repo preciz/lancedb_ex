@@ -1,8 +1,6 @@
 # Changelog
 
-## 0.7.0 (Unreleased)
-
-Pending immutable native builds for `0.7.0`.
+## 0.7.0
 
 ### Removed (Breaking)
 
