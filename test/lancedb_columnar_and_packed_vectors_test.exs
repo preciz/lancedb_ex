@@ -501,6 +501,53 @@ defmodule LanceDB.ColumnarAndPackedVectorsTest do
     assert {:ok, [%{"id" => 2, "label" => "new"}]} = Query.query(table)
   end
 
+  test "Table.update/3 accepts packed {:binary, bytes} vectors directly via term_codec", %{
+    conn: conn
+  } do
+    schema =
+      Schema.new(
+        id: :int64,
+        f32: {:vector, 2, :float32},
+        f64: {:vector, 2, :float64},
+        f16: {:vector, 2, :float16},
+        u8: {:vector, 2, :uint8}
+      )
+
+    {:ok, table} =
+      Connection.create_table(
+        conn,
+        "packed_update",
+        [%{id: 1, f32: [0.0, 0.0], f64: [0.0, 0.0], f16: [0.0, 0.0], u8: [0, 0]}],
+        schema: schema
+      )
+
+    assert {:ok, %{updated: 1}} =
+             Table.update(
+               table,
+               %{
+                 f32: {:binary, pack_f32([1.5, -2.25])},
+                 f64: {:binary, pack_f64([0.125, -3.5])},
+                 f16: {:binary, pack_f16([0.5, 2.0])},
+                 u8: {:binary, <<7, 250>>}
+               },
+               filter: "id = 1"
+             )
+
+    assert {:ok,
+            [
+              %{
+                "id" => 1,
+                "f32" => [1.5, -2.25],
+                "f64" => [0.125, -3.5],
+                "f16" => [0.5, 2.0],
+                "u8" => [7, 250]
+              }
+            ]} = Query.query(table)
+
+    assert {:error, %Error{kind: :invalid_data}} =
+             Table.update(table, %{f32: {:binary, <<1, 2, 3>>}}, filter: "id = 1")
+  end
+
   defp vector_gen(:uint8, dim), do: list_of(integer(0..255), length: dim)
   defp vector_gen(:float16, dim), do: list_of(map(integer(-100..100), &(&1 / 4.0)), length: dim)
   defp vector_gen(:float32, dim), do: list_of(map(integer(-1000..1000), &(&1 / 8.0)), length: dim)

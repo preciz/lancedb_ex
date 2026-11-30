@@ -174,7 +174,11 @@ defmodule LanceDB.Backend do
   def delete_rows_result(%Table{resource: t}, predicate),
     do: Native.delete_rows_result(t, predicate)
 
-  @spec update_rows(Table.t(), [{String.t(), {:literal | :sql, String.t()}}], String.t() | nil) ::
+  @spec update_rows(
+          Table.t(),
+          [{String.t(), {:literal, term()} | {:sql, String.t()}}],
+          String.t() | nil
+        ) ::
           result(Native.counts_output())
   def update_rows(%Table{resource: t}, changes, filter),
     do: Native.update_rows(t, changes, filter)

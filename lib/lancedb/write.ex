@@ -100,53 +100,51 @@ defmodule LanceDB.Write do
     {:sql, filter!(expression) || raise(ArgumentError, "SQL update expressions cannot be nil")}
   end
 
-  defp update_value!(value), do: {:literal, value |> literal_value!() |> JSON.encode!()}
+  defp update_value!(value), do: {:literal, validate_literal!(value)}
 
-  defp literal_value!(nil), do: nil
-  defp literal_value!(value) when is_boolean(value) or is_float(value), do: value
+  defp validate_literal!(nil), do: nil
+  defp validate_literal!(value) when is_boolean(value) or is_float(value), do: value
 
-  defp literal_value!(value)
+  defp validate_literal!(value)
        when is_integer(value) and value >= -9_223_372_036_854_775_808 and
               value <= 18_446_744_073_709_551_615,
        do: value
 
-  defp literal_value!(value) when is_binary(value),
-    do: %{"__lancedb_binary__" => Base.encode16(value, case: :lower)}
+  defp validate_literal!(value) when is_binary(value), do: value
+  defp validate_literal!({:binary, value} = packed) when is_binary(value), do: packed
+  defp validate_literal!(%Date{calendar: Calendar.ISO} = value), do: value
+  defp validate_literal!(%Time{calendar: Calendar.ISO} = value), do: value
+  defp validate_literal!(%DateTime{calendar: Calendar.ISO} = value), do: value
+  defp validate_literal!(%NaiveDateTime{calendar: Calendar.ISO} = value), do: value
+  defp validate_literal!(%LanceDB.JSON{value: value}), do: LanceDB.JSON.new(value)
 
-  defp literal_value!(%Date{calendar: Calendar.ISO} = value), do: Date.to_iso8601(value)
-  defp literal_value!(%Time{calendar: Calendar.ISO} = value), do: Time.to_iso8601(value)
-  defp literal_value!(%DateTime{calendar: Calendar.ISO} = value), do: DateTime.to_iso8601(value)
+  defp validate_literal!(%LanceDB.Blob.Reference{uri: uri} = ref) do
+    _ = LanceDB.Options.string!(uri, "blob URI")
+    ref
+  end
 
-  defp literal_value!(%NaiveDateTime{calendar: Calendar.ISO} = value),
-    do: NaiveDateTime.to_iso8601(value)
+  defp validate_literal!({key, value}), do: {validate_literal!(key), validate_literal!(value)}
+  defp validate_literal!(values) when is_list(values), do: Enum.map(values, &validate_literal!/1)
 
-  defp literal_value!(%LanceDB.JSON{value: value}),
-    do: %{"__lancedb_json__" => LanceDB.JSON.encode!(value)}
-
-  defp literal_value!(%LanceDB.Blob.Reference{uri: uri}),
-    do: %{"data" => nil, "uri" => literal_value!(LanceDB.Options.string!(uri, "blob URI"))}
-
-  defp literal_value!({key, value}), do: [literal_value!(key), literal_value!(value)]
-  defp literal_value!(values) when is_list(values), do: Enum.map(values, &literal_value!/1)
-
-  defp literal_value!(value) when is_map(value) and not is_struct(value) do
-    normalized =
-      Enum.reduce(value, %{}, fn {key, entry}, acc ->
+  defp validate_literal!(value) when is_map(value) and not is_struct(value) do
+    _ =
+      Enum.reduce(value, MapSet.new(), fn {key, entry}, seen ->
         if not (is_atom(key) or is_binary(key)),
           do: raise(ArgumentError, "record keys must be unique strings or atoms")
 
-        key = to_string(key)
+        key_str = to_string(key)
 
-        if Map.has_key?(acc, key),
+        if MapSet.member?(seen, key_str),
           do: raise(ArgumentError, "record keys must be unique strings or atoms")
 
-        Map.put(acc, key, literal_value!(entry))
+        _ = validate_literal!(entry)
+        MapSet.put(seen, key_str)
       end)
 
-    normalized
+    value
   end
 
-  defp literal_value!(_), do: raise(ArgumentError, "unsupported literal update value")
+  defp validate_literal!(_), do: raise(ArgumentError, "unsupported literal update value")
 
   @spec merge(LanceDB.Table.t(), [map()] | LanceDB.Source.t(), keyword()) ::
           LanceDB.Backend.result(LanceDB.Backend.write_output())

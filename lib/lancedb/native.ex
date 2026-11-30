@@ -158,7 +158,7 @@ defmodule LanceDB.Native do
       do:
         update_rows(
           reference(),
-          [{String.t(), {:literal | :sql, String.t()}}],
+          [{String.t(), {:literal, term()} | {:sql, String.t()}}],
           String.t() | nil
         ) :: result(counts_output())
     ),

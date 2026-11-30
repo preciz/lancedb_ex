@@ -21,7 +21,7 @@ boundaries when you change the code:
 | `Query.Executor` | Execute single-shot queries (`query_all`), diagnostics, and streaming Arrow cursors. |
 | `FTS`, `Analyzer`, and `Tokenizer` | Build full-text query clauses and validate analyzer/tokenizer requests. |
 | `Creation`, `Write`, `Operations.SchemaEvolution`, and `Ingestion` | Share source consumption, single-batch fast paths, row/batch transport, and writer cleanup. |
-| Native `term_codec` | Direct Arrow <-> BEAM term codecs for rows, columnar input/output, and `{:binary, bytes}` packed vectors. |
+| Native `term_codec` | Direct Arrow <-> BEAM term codecs for rows, columnar input/output, literal updates, and `{:binary, bytes}` packed vectors. |
 | Native `batch/validation` and `ingestion/worker` | Compile value checks, validate external Arrow batches, and maintain one bounded producer/commit lifecycle. |
 | `Schema`, `ArrowSchema`, and native `StorageSchema` | Separate logical definitions, physical output, and checks for stored fields. |
 | Native `outcome.rs` and `wire.rs` | Define engine results and encode them for BEAM using pre-interned static atoms. |
@@ -31,9 +31,9 @@ Public builders reject unknown options. Native code checks record values
 against the schema. Native query request decoding can ignore unknown fields.
 Keep public option checks in the builders.
 
-Both row/columnar input and row/columnar output convert directly between BEAM
-terms and Arrow `RecordBatch`es in `term_codec` without JSON text or
-hex-encoding round-trips. Direct row and column decoding validates schema types,
+Both row/columnar input, literal `Table.update/3` values, and row/columnar output convert directly between BEAM
+terms and Arrow `RecordBatch`es/arrays in `term_codec` without JSON text or
+hex-encoding round-trips. Direct row, column, and literal decoding validates schema types,
 ranges, UTF-8, temporal bounds, unique map keys, and 64-level nesting depth in
 one pass, skipping redundant re-validation before sending to the ingestion
 worker. Small schema and query control requests use JSON.

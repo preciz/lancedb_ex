@@ -3,7 +3,6 @@ use crate::error::Failure;
 use arrow_array::timezone::Tz;
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Schema, TimeUnit};
-use serde_json::Value;
 use std::sync::Arc;
 
 pub(crate) fn data_type(unit: &str, timezone: Option<String>) -> Result<DataType, Failure> {
@@ -61,20 +60,6 @@ pub(crate) fn from_str(
     .map_err(|_| "Timestamp overflows signed 64-bit storage")?;
     validate(ticks, factor)?;
     Ok(ticks)
-}
-
-pub(crate) fn value(
-    value: &Value,
-    unit: &TimeUnit,
-    timezone: Option<&str>,
-) -> Result<i64, Failure> {
-    if let Some(ticks) = value.as_i64() {
-        from_i64(ticks, unit, timezone)
-    } else if let Some(text) = value.as_str() {
-        from_str(text, unit, timezone)
-    } else {
-        Err("Timestamp values must be ISO 8601 strings or signed 64-bit epoch integers".into())
-    }
 }
 
 pub(crate) fn validate(ticks: i64, factor: i64) -> Result<(), Failure> {

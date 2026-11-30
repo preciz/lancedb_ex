@@ -25,6 +25,11 @@ pub(crate) fn decode_rows(rows: Term<'_>, schema: SchemaRef) -> Result<RecordBat
     decode_row_slice(&list, schema)
 }
 
+/// Decodes a single BEAM term directly into a 1-element Arrow array matching `field`.
+pub(crate) fn decode_single_value(term: Term<'_>, field: &Field) -> Result<ArrayRef, Failure> {
+    build_array(field, &[term], None, 1)
+}
+
 /// Decodes a columnar BEAM map (`%{column => [values]}`) directly into an Arrow RecordBatch.
 /// Vector columns accept either a list of vectors (lists or `{:binary, bytes}`) or a single
 /// flat `{:binary, contiguous_bytes}` tuple containing `num_rows * dim` packed elements.

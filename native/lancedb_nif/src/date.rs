@@ -1,7 +1,6 @@
 //! Calendar dates use Arrow's epoch units, restricted to ISO years 0001–9999.
 use crate::error::Failure;
 use arrow_schema::{DataType, TimeUnit};
-use serde_json::Value;
 
 pub(crate) fn from_str(text: &str, data_type: &DataType) -> Result<i64, Failure> {
     let scale = date_scale(data_type);
@@ -18,16 +17,6 @@ pub(crate) fn from_i64(ticks: i64, data_type: &DataType) -> Result<i64, Failure>
     let scale = date_scale(data_type);
     validate(ticks, scale)?;
     Ok(ticks)
-}
-
-pub(crate) fn value(value: &Value, data_type: &DataType) -> Result<i64, Failure> {
-    if let Some(text) = value.as_str() {
-        from_str(text, data_type)
-    } else if let Some(ticks) = value.as_i64() {
-        from_i64(ticks, data_type)
-    } else {
-        Err("Dates must be YYYY-MM-DD strings or epoch integers".into())
-    }
 }
 
 fn date_scale(data_type: &DataType) -> i64 {

@@ -1,6 +1,6 @@
 use crate::error::Failure;
 use crate::resources::TableResource;
-use rustler::{Atom, Env, ResourceArc, Term};
+use rustler::{env::SavedTerm, Atom, Env, OwnedEnv, ResourceArc, Term};
 
 #[derive(rustler::NifMap)]
 struct UpdateResult {
@@ -9,40 +9,55 @@ struct UpdateResult {
 }
 
 #[derive(rustler::NifTaggedEnum)]
-// Literal data is schema-checked; SQL retains the SDK's expression semantics.
-enum UpdateValue {
-    Literal(String),
+// Literal data is decoded directly via term_codec; SQL retains the SDK's expression semantics.
+enum UpdateValue<'a> {
+    Literal(Term<'a>),
     Sql(String),
 }
 
-impl UpdateValue {
-    fn expression(self, field: &arrow_schema::Field) -> Result<String, Failure> {
-        match self {
-            Self::Sql(expression) => Ok(expression),
-            Self::Literal(json) => {
-                let mut value: serde_json::Value =
-                    serde_json::from_str(&json).map_err(Failure::from_error)?;
-                crate::value::normalize(&mut value, field).map_err(|e| {
-                    let message = format!("Update value for '{}' {e}", field.name());
-                    Failure::from_error(e).context(message)
-                })?;
-                crate::value::sql_literal(&value, field.data_type())
-            }
+enum SavedUpdateValue {
+    Literal(SavedTerm),
+    Sql(String),
+}
+
+struct SavedUpdateChanges {
+    env: Option<OwnedEnv>,
+    changes: Vec<(String, SavedUpdateValue)>,
+}
+
+impl SavedUpdateChanges {
+    fn from_terms(changes: Vec<(String, UpdateValue<'_>)>) -> Self {
+        let mut env: Option<OwnedEnv> = None;
+        let mut saved = Vec::with_capacity(changes.len());
+        for (column, value) in changes {
+            let entry = match value {
+                UpdateValue::Sql(expression) => SavedUpdateValue::Sql(expression),
+                UpdateValue::Literal(term) => {
+                    let owned = env.get_or_insert_with(OwnedEnv::new);
+                    SavedUpdateValue::Literal(owned.save(term))
+                }
+            };
+            saved.push((column, entry));
+        }
+        Self {
+            env,
+            changes: saved,
         }
     }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn update_rows(
-    env: Env<'_>,
+fn update_rows<'a>(
+    env: Env<'a>,
     table_res: ResourceArc<TableResource>,
-    changes: Vec<(String, UpdateValue)>,
+    changes: Vec<(String, UpdateValue<'a>)>,
     filter: Option<String>,
-    reference: Term<'_>,
+    reference: Term<'a>,
 ) -> Result<Atom, Failure> {
+    let saved = SavedUpdateChanges::from_terms(changes);
     crate::request::write(env, reference, move |permit| async move {
         let _permit = permit;
-        update_rows_impl(table_res, changes, filter)
+        update_rows_impl(table_res, saved, filter)
             .await
             .map(crate::wire::Counts)
             .map_err(Failure::before_write)
@@ -51,7 +66,7 @@ fn update_rows(
 
 async fn update_rows_impl(
     table_res: ResourceArc<TableResource>,
-    changes: Vec<(String, UpdateValue)>,
+    saved: SavedUpdateChanges,
     filter: Option<String>,
 ) -> Result<UpdateResult, Failure> {
     table_res.ensure_mutable()?;
@@ -65,12 +80,36 @@ async fn update_rows_impl(
     if let Some(filter) = filter {
         update = update.only_if(filter);
     }
-    for (column, value) in changes {
+    let mut env = saved.env;
+    let mut expressions = Vec::with_capacity(saved.changes.len());
+    for (column, value) in saved.changes {
         let field = schema
             .field_with_name(&column)
             .map_err(Failure::from_error)?;
         crate::compat::update::validate(field)?;
-        update = update.column(column, value.expression(field)?);
+        let expression = match value {
+            SavedUpdateValue::Sql(expression) => expression,
+            SavedUpdateValue::Literal(saved_term) => env
+                .as_mut()
+                .expect("OwnedEnv allocated for literal values")
+                .run(|env| {
+                    let array = crate::term_codec::decode_single_value(saved_term.load(env), field)
+                        .map_err(|e| {
+                            let message = format!("Update value for '{}' {e}", field.name());
+                            Failure::from_error(e).context(message)
+                        })?;
+                    crate::value::sql_literal_from_array(array.as_ref(), 0, field.data_type())
+                        .map_err(|e| {
+                            let message = format!("Update value for '{}' {e}", field.name());
+                            Failure::from_error(e).context(message)
+                        })
+                })?,
+        };
+        expressions.push((column, expression));
+    }
+    drop(env);
+    for (column, expression) in expressions {
+        update = update.column(column, expression);
     }
     update
         .execute()

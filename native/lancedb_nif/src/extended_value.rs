@@ -1,7 +1,6 @@
 //! Exact values for the Arrow types that need more than scalar coercions.
 use crate::error::Failure;
 use arrow_schema::{DataType, Field, Fields, TimeUnit};
-use serde_json::Value;
 
 pub(crate) fn unit(name: &str) -> Result<TimeUnit, Failure> {
     match name {
@@ -84,13 +83,6 @@ pub(crate) fn decimal_str(text: &str, precision: u8, scale: i8) -> Result<String
     Ok(format!("{}{digits}", if negative { "-" } else { "" }))
 }
 
-pub(crate) fn decimal(value: &Value, precision: u8, scale: i8) -> Result<String, Failure> {
-    let text = value
-        .as_str()
-        .ok_or("Decimals require plain decimal strings")?;
-    decimal_str(text, precision, scale)
-}
-
 pub(crate) fn unit_factor(unit: &TimeUnit) -> i64 {
     match unit {
         TimeUnit::Second => 1,
@@ -138,16 +130,6 @@ pub(crate) fn time_str(text: &str, unit: &TimeUnit) -> Result<i64, Failure> {
     Ok(ticks)
 }
 
-pub(crate) fn time(value: &Value, unit: &TimeUnit) -> Result<i64, Failure> {
-    if let Some(ticks) = value.as_i64() {
-        time_i64(ticks, unit)
-    } else if let Some(text) = value.as_str() {
-        time_str(text, unit)
-    } else {
-        Err("Times require ISO time strings or integer ticks since midnight".into())
-    }
-}
-
 pub(crate) fn validate_time(ticks: i64, factor: i64) -> Result<(), Failure> {
     if !(0..86_400 * factor).contains(&ticks) {
         return Err("Time ticks must be within a day".into());
@@ -181,46 +163,6 @@ pub(crate) fn map_fields(entries: &Field) -> Result<&Fields, Failure> {
                 .into(),
         ),
     }
-}
-
-pub(crate) fn map(value: &mut Value, entries: &Field) -> Result<(), Failure> {
-    let fields = map_fields(entries)?;
-    let pairs = match value.take() {
-        Value::Object(values) => values
-            .into_iter()
-            .map(|(key, value)| vec![Value::String(key), value])
-            .collect(),
-        Value::Array(values) => values
-            .into_iter()
-            .map(|value| {
-                value
-                    .as_array()
-                    .filter(|p| p.len() == 2)
-                    .cloned()
-                    .ok_or_else(|| Failure::from("Map values must be key/value pairs"))
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-        _ => return Err("Maps require an object or list of key/value pairs".into()),
-    };
-    let mut keys = std::collections::HashSet::new();
-    let mut values = Vec::with_capacity(pairs.len());
-    for mut pair in pairs {
-        for (value, field) in pair.iter_mut().zip(fields) {
-            crate::value::normalize(value, field)?;
-        }
-        if !keys.insert(pair[0].to_string()) {
-            return Err("Map keys must be unique".into());
-        }
-        values.push(Value::Object(
-            fields
-                .iter()
-                .zip(pair)
-                .map(|(field, value)| (field.name().clone(), value))
-                .collect(),
-        ));
-    }
-    *value = Value::Array(values);
-    Ok(())
 }
 
 #[cfg(test)]
