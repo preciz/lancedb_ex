@@ -292,73 +292,49 @@ impl lancedb::query::IntoQueryVector for TypedVector {
 }
 
 fn query_array(values: Vec<f64>, data_type: &DataType) -> Result<ArrayRef, Failure> {
-    let field = Field::new("query", data_type.clone(), false);
-    for value in &values {
-        let mut value = if data_type == &DataType::UInt8 {
-            if value.fract() != 0.0 || !(0.0..=255.0).contains(value) {
-                return Err("Binary query vectors require integers from 0 through 255".into());
-            }
-            serde_json::json!(*value as u8)
-        } else {
-            serde_json::json!(value)
-        };
-        crate::value::normalize(&mut value, &field)?;
-    }
-    let array: ArrayRef = Arc::new(Float64Array::from(values));
-    arrow_cast::cast(&array, data_type).map_err(Failure::from_error)
-}
-
-fn query_array_packed(bytes: &[u8], data_type: &DataType) -> Result<ArrayRef, Failure> {
     match data_type {
-        DataType::Float32 => {
-            if !bytes.len().is_multiple_of(4) {
-                return Err(
-                    "Packed float32 query vector byte length must be a multiple of 4".into(),
+        DataType::UInt8 => {
+            let mut out = Vec::with_capacity(values.len());
+            for value in values {
+                if value.fract() != 0.0 || !(0.0..=255.0).contains(&value) {
+                    return Err("Binary query vectors require integers from 0 through 255".into());
+                }
+                out.push(value as u8);
+            }
+            Ok(Arc::new(UInt8Array::from(out)))
+        }
+        DataType::Float16 => {
+            let mut out = Vec::with_capacity(values.len());
+            for value in values {
+                if !value.is_finite() || value.abs() > 65504.0 {
+                    return Err("Float16 query vector elements must be in finite range".into());
+                }
+                out.push(
+                    <arrow_array::types::Float16Type as arrow_array::ArrowPrimitiveType>::Native::from_f64(value),
                 );
             }
-            let mut out = Vec::with_capacity(bytes.len() / 4);
-            for &chunk in bytes.as_chunks::<4>().0 {
-                let v = f32::from_ne_bytes(chunk);
-                if !v.is_finite() {
-                    return Err("Query vector elements must be finite floats".into());
+            Ok(Arc::new(Float16Array::from(out)))
+        }
+        DataType::Float32 => {
+            let mut out = Vec::with_capacity(values.len());
+            for value in values {
+                if !value.is_finite() || value.abs() > f32::MAX as f64 {
+                    return Err("Float32 query vector elements must be in finite range".into());
                 }
-                out.push(v);
+                out.push(value as f32);
             }
             Ok(Arc::new(Float32Array::from(out)))
         }
         DataType::Float64 => {
-            if !bytes.len().is_multiple_of(8) {
-                return Err(
-                    "Packed float64 query vector byte length must be a multiple of 8".into(),
-                );
+            if values.iter().any(|value| !value.is_finite()) {
+                return Err("Query vector elements must be finite floats".into());
             }
-            let mut out = Vec::with_capacity(bytes.len() / 8);
-            for &chunk in bytes.as_chunks::<8>().0 {
-                let v = f64::from_ne_bytes(chunk);
-                if !v.is_finite() {
-                    return Err("Query vector elements must be finite floats".into());
-                }
-                out.push(v);
-            }
-            Ok(Arc::new(Float64Array::from(out)))
+            Ok(Arc::new(Float64Array::from(values)))
         }
-        DataType::Float16 => {
-            if !bytes.len().is_multiple_of(2) {
-                return Err(
-                    "Packed float16 query vector byte length must be a multiple of 2".into(),
-                );
-            }
-            let mut out = Vec::with_capacity(bytes.len() / 2);
-            for &chunk in bytes.as_chunks::<2>().0 {
-                let v = <arrow_array::types::Float16Type as arrow_array::ArrowPrimitiveType>::Native::from_ne_bytes(chunk);
-                if !v.is_finite() {
-                    return Err("Query vector elements must be finite floats".into());
-                }
-                out.push(v);
-            }
-            Ok(Arc::new(Float16Array::from(out)))
-        }
-        DataType::UInt8 => Ok(Arc::new(UInt8Array::from(bytes.to_vec()))),
         _ => Err("Unsupported vector element type".into()),
     }
+}
+
+fn query_array_packed(bytes: &[u8], data_type: &DataType) -> Result<ArrayRef, Failure> {
+    crate::term_codec::decode_packed_elements(bytes, data_type)
 }
