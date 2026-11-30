@@ -57,6 +57,53 @@ defmodule LanceDB.ConsistencyTest do
     assert_eventually(fn -> LanceDB.Table.count_rows(reader) == {:ok, 2} end)
   end
 
+  test "History.refresh/1 refreshes live handles in place across consistency intervals", %{
+    path: path,
+    writer: writer
+  } do
+    for opts <- [[], [read_consistency_interval_ms: 60_000]] do
+      {:ok, conn} = LanceDB.connect(path, %{}, opts)
+      {:ok, reader} = LanceDB.Connection.open_table(conn, "docs")
+      shared_ref = reader
+
+      {:ok, v_before} = LanceDB.History.version(reader)
+      {:ok, count_before} = LanceDB.Table.count_rows(reader)
+
+      assert {:ok, %{inserted: 1, version: v_after}} =
+               LanceDB.Table.add(writer, [%{id: count_before + 1}])
+
+      # Still observes the cached version before refresh.
+      assert {:ok, ^v_before} = LanceDB.History.version(reader)
+      assert {:ok, ^count_before} = LanceDB.Table.count_rows(reader)
+
+      # Refreshing updates the live handle in place, visible through shared references.
+      assert {:ok, ^v_after} = LanceDB.History.refresh(reader)
+      assert {:ok, ^v_after} = LanceDB.History.version(shared_ref)
+      assert {:ok, count_after} = LanceDB.Table.count_rows(shared_ref)
+      assert count_after == count_before + 1
+    end
+  end
+
+  test "History.refresh/1 rejects pinned snapshots without mutating them", %{
+    path: path,
+    writer: writer
+  } do
+    {:ok, conn} = LanceDB.connect(path, %{}, read_consistency_interval_ms: 60_000)
+    {:ok, reader} = LanceDB.Connection.open_table(conn, "docs")
+    {:ok, v1} = LanceDB.History.version(reader)
+    assert {:ok, :created} = LanceDB.History.create_tag(writer, "v1", v1)
+    assert {:ok, %{inserted: 1}} = LanceDB.Table.add(writer, [%{id: 2}])
+
+    for snapshot <- [
+          elem(LanceDB.History.snapshot(reader, v1), 1),
+          elem(LanceDB.History.snapshot_tag(reader, "v1"), 1)
+        ] do
+      assert {:error, %LanceDB.Error{}} = LanceDB.History.refresh(snapshot)
+      assert {:ok, ^v1} = LanceDB.History.version(snapshot)
+      assert {:ok, 1} = LanceDB.Table.count_rows(snapshot)
+    end
+  end
+
   test "rejects invalid consistency options before connecting", %{path: path} do
     for interval <- [-1, 1.5, false, "100", :infinity, 4_294_967_296] do
       assert_raise ArgumentError, ~r/read_consistency_interval_ms/, fn ->

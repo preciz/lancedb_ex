@@ -339,6 +339,9 @@ defmodule LanceDB.Backend do
     with {:ok, r} <- Native.snapshot_table(t, version, tag), do: {:ok, %Table{resource: r}}
   end
 
+  @spec refresh_table(Table.t()) :: result(pos_integer())
+  def refresh_table(%Table{resource: t}), do: Native.refresh_table(t)
+
   @spec restore_version(Table.t(), pos_integer()) :: result(Native.version_output())
   def restore_version(%Table{resource: t}, version), do: Native.restore_version(t, version)
 

@@ -134,6 +134,24 @@ fn snapshot_table(
 }
 
 #[rustler::nif]
+fn refresh_table(
+    env: Env<'_>,
+    table_res: ResourceArc<TableResource>,
+    reference: Term<'_>,
+) -> Result<Atom, Failure> {
+    crate::request::read(env, reference, async move {
+        // Keep pinned snapshot handles immutable; callers must use History.latest/1 for snapshots.
+        table_res.ensure_mutable()?;
+        table_res
+            .table
+            .checkout_latest()
+            .await
+            .map_err(Failure::from_error)?;
+        table_res.table.version().await.map_err(Failure::from_error)
+    })
+}
+
+#[rustler::nif]
 fn restore_version(
     env: Env<'_>,
     table: ResourceArc<TableResource>,

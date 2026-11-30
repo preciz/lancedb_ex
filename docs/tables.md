@@ -100,7 +100,8 @@ Checkout returns an independent read-only handle. You can safely share the
 original handle between processes. Selecting a snapshot does not change
 another caller's view. Branch checkout and numeric or tag checkout follow
 the same ownership rule. `History.latest/1` returns a new live handle on the
-same branch.
+same branch, while `History.refresh/1` refreshes an existing live handle in
+place (bypassing `:read_consistency_interval_ms`) and returns its new version.
 
 Restore selects an explicit version on a live target:
 

@@ -90,7 +90,9 @@ for changes from other handles:
 
 If you do not set an interval, or set `nil`, the SDK default applies. The
 handle does not automatically refresh after another handle writes. Use
-`History.latest/1` to get a new handle at the latest version. Existing
+`History.refresh/1` to refresh an existing live handle in place (bypassing the
+consistency interval) or `History.latest/1` to get a new handle at the latest
+version. Existing
 `connect/0`, `connect/1`, and `connect/2` calls keep their behavior. The
 second argument is still the storage options map, including for S3 and
 MinIO.

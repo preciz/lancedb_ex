@@ -100,6 +100,20 @@ defmodule LanceDB.History do
   end
 
   @doc """
+  Refreshes a live table handle in place to observe the latest version on its
+  branch, bypassing any configured `:read_consistency_interval_ms` delay, and
+  returns the visible version number.
+
+  All callers sharing this live handle immediately observe the refreshed version
+  while retaining its session caches. Pinned snapshots are rejected; use
+  `latest/1` to obtain a new live handle from a snapshot without mutating it.
+  """
+  @spec refresh(table()) :: result(pos_integer())
+  def refresh(table) do
+    LanceDB.Execution.run(:refresh, fn -> Backend.refresh_table(table) end)
+  end
+
+  @doc """
   Restores an explicit historical version onto a live table handle as a new commit.
   Returns a WriteResult containing the committed version. The target must be live;
   existing snapshot handles remain pinned. Other live handles follow their read-consistency policy.

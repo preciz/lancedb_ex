@@ -221,6 +221,7 @@ defmodule LanceDB.Native do
       do:
         snapshot_table(reference(), pos_integer() | nil, String.t() | nil) :: result(reference())
     ),
+    quote(do: refresh_table(reference()) :: result(pos_integer())),
     quote(do: restore_version(reference(), pos_integer()) :: result(version_output())),
     quote(do: create_branch(reference(), String.t(), String.t()) :: result(reference())),
     quote(

@@ -18,7 +18,8 @@ defmodule LanceDB.Connection do
     0 through 4,294,967,295 milliseconds. Zero checks for external changes on
     every read; a positive interval checks on reads after that interval.
     The default does not automatically refresh after other handles write.
-    Historical handles stay pinned. Use `LanceDB.History.latest/1` to refresh.
+    Historical handles stay pinned. Use `LanceDB.History.refresh/1` to refresh
+    a live handle in place, or `LanceDB.History.latest/1` for a new handle.
   * `:index_cache_size_bytes`, `:metadata_cache_size_bytes` — integer byte
     counts from 0 through 9,223,372,036,854,775,807. Omit either option to use
     its SDK default; explicit `nil` is invalid. Either option configures the
