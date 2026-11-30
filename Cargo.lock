@@ -3856,7 +3856,6 @@ dependencies = [
  "arrow",
  "arrow-array",
  "arrow-cast",
- "arrow-json",
  "arrow-schema",
  "futures",
  "lance",
