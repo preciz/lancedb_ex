@@ -89,27 +89,57 @@ fn native_batches_are_validated_before_the_writer_receives_them() {
 
 #[test]
 fn nested_map_keys_and_dictionary_keys_use_typed_values() {
-    for key_type in [
-        serde_json::json!({"type":"dictionary", "key":{"type":"int8"}, "value":{"type":"float32"}}),
-        serde_json::json!({"type":"struct", "fields":[{"name":"key", "type":"float32", "nullable":true}]}),
-        serde_json::json!({"type":"list", "item":{"name":"item", "type":"float32", "nullable":true}}),
-        serde_json::json!({"type":"map", "item":{"name":"entries", "nullable":false, "type":"struct", "fields":[{"name":"key", "nullable":false, "type":"float32"}, {"name":"value", "nullable":true, "type":"string"}]}}),
-    ] {
-        let mut key = key_type.clone();
-        key["name"] = "key".into();
-        key["nullable"] = false.into();
-        let schema = crate::schema::definition::explicit_schema(&serde_json::json!([
-                {"name":"value", "nullable":true, "type":"map", "item":{"name":"entries", "nullable":false, "type":"struct", "fields":[key, {"name":"value", "nullable":true, "type":"string"}]}}
-            ]).to_string()).unwrap();
-        let wrap = |number: i64| match key_type["type"].as_str().unwrap() {
-            "struct" => serde_json::json!({"key":number}),
-            "list" => serde_json::json!([number]),
-            "map" => serde_json::json!([[number, "key"]]),
-            _ => serde_json::json!(number),
-        };
-        let rows =
-            serde_json::json!([{"value":[[wrap(16_777_216), "a"], [wrap(16_777_217), "b"]]}]);
-        let error = crate::codec::typed_record_batch(&rows.to_string(), schema).unwrap_err();
+    use arrow_array::{DictionaryArray, Float32Array, Int8Array, StringArray};
+    let dup_f32: ArrayRef = Arc::new(Float32Array::from(vec![16_777_216.0_f32, 16_777_217.0_f32]));
+    let dict_key: ArrayRef =
+        Arc::new(DictionaryArray::try_new(Int8Array::from(vec![0, 1]), dup_f32.clone()).unwrap());
+    let struct_key: ArrayRef = Arc::new(StructArray::from(vec![(
+        Arc::new(Field::new("key", DataType::Float32, true)),
+        dup_f32.clone(),
+    )]));
+    let list_key: ArrayRef = Arc::new(ListArray::new(
+        Arc::new(Field::new("item", DataType::Float32, true)),
+        OffsetBuffer::new(vec![0_i32, 1, 2].into()),
+        dup_f32.clone(),
+        None,
+    ));
+    let inner_fields: arrow_schema::Fields = vec![
+        Arc::new(Field::new("key", DataType::Float32, false)),
+        Arc::new(Field::new("value", DataType::Utf8, true)),
+    ]
+    .into();
+    let inner_entries = StructArray::new(
+        inner_fields.clone(),
+        vec![dup_f32, Arc::new(StringArray::from(vec!["key", "key"]))],
+        None,
+    );
+    let map_key: ArrayRef = Arc::new(MapArray::new(
+        Arc::new(Field::new("entries", DataType::Struct(inner_fields), false)),
+        OffsetBuffer::new(vec![0_i32, 1, 2].into()),
+        inner_entries,
+        None,
+        false,
+    ));
+
+    for key_array in [dict_key, struct_key, list_key, map_key] {
+        let fields: arrow_schema::Fields = vec![
+            Arc::new(Field::new("key", key_array.data_type().clone(), false)),
+            Arc::new(Field::new("value", DataType::Utf8, true)),
+        ]
+        .into();
+        let entries = StructArray::new(
+            fields.clone(),
+            vec![key_array, Arc::new(StringArray::from(vec!["a", "b"]))],
+            None,
+        );
+        let map: ArrayRef = Arc::new(MapArray::new(
+            Arc::new(Field::new("entries", DataType::Struct(fields), false)),
+            OffsetBuffer::new(vec![0_i32, 2].into()),
+            entries,
+            None,
+            false,
+        ));
+        let error = validate(&batch(map)).unwrap_err();
         assert!(error.message.contains("unique"), "{error}");
     }
 }
@@ -339,17 +369,20 @@ fn json_payload_checks_respect_slices_and_null_parent_fields() {
     let schema = Arc::new(Schema::new(vec![field.clone()]));
     let input = RecordBatch::try_new(schema, vec![values.clone()]).unwrap();
     assert!(validate(&input).is_err());
-    assert!(crate::codec::batches_to_json(vec![input.clone()]).is_err());
-    assert!(validate(&input.slice(1, 1)).is_ok());
+    assert!(crate::compat::json::validate(&bad_truncated).is_err());
+    assert!(crate::compat::json::validate(&bad_utf8).is_err());
+    let valid_slice = input.slice(1, 1);
+    assert!(validate(&valid_slice).is_ok());
+    let masked = crate::compat::json::mask_unreachable(&valid_slice).unwrap();
+    let converted = lance_arrow::json::convert_lance_json_to_arrow(&masked).unwrap();
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(
-            &crate::codec::batches_to_json(vec![input.slice(1, 1)]).unwrap()
-        )
-        .unwrap(),
-        serde_json::json!({
-            "rows": [{"value": "{\"a\":[1,null]}"}],
-            "binary_fields": {"value": "json"}
-        })
+        converted
+            .column(0)
+            .as_any()
+            .downcast_ref::<arrow_array::StringArray>()
+            .unwrap()
+            .value(0),
+        "{\"a\":[1,null]}"
     );
 
     let nulls = Some(NullBuffer::from(vec![false, true, false]));
@@ -395,9 +428,11 @@ fn json_payload_checks_respect_slices_and_null_parent_fields() {
     ] {
         let parent_batch = batch(parent);
         assert!(validate(&parent_batch).is_ok());
-        assert!(crate::codec::batches_to_json(vec![parent_batch.clone()]).is_ok());
+        let masked = crate::compat::json::mask_unreachable(&parent_batch).unwrap();
+        assert!(lance_arrow::json::convert_lance_json_to_arrow(&masked).is_ok());
         let sliced = parent_batch.slice(1, 1);
         assert!(validate(&sliced).is_ok());
-        assert!(crate::codec::batches_to_json(vec![sliced]).is_ok());
+        let masked_slice = crate::compat::json::mask_unreachable(&sliced).unwrap();
+        assert!(lance_arrow::json::convert_lance_json_to_arrow(&masked_slice).is_ok());
     }
 }

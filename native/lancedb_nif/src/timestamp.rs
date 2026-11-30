@@ -25,37 +25,56 @@ fn parse_timezone(timezone: Option<&str>) -> Result<Tz, Failure> {
     })
 }
 
-pub(crate) fn value(
-    value: &Value,
+pub(crate) fn from_i64(
+    ticks: i64,
+    unit: &TimeUnit,
+    timezone: Option<&str>,
+) -> Result<i64, Failure> {
+    parse_timezone(timezone)?;
+    let factor = crate::extended_value::unit_factor(unit);
+    validate(ticks, factor)?;
+    Ok(ticks)
+}
+
+pub(crate) fn from_str(
+    text: &str,
     unit: &TimeUnit,
     timezone: Option<&str>,
 ) -> Result<i64, Failure> {
     let tz = parse_timezone(timezone)?;
     let factor = crate::extended_value::unit_factor(unit);
-    let ticks = if let Some(ticks) = value.as_i64() {
-        ticks
-    } else if let Some(text) = value.as_str() {
-        if !iso_shape(text, timezone.is_some()) {
-            return Err("Expected ISO 8601 date and time; timezone-bearing columns require an explicit offset, timezone-free columns forbid offsets".into());
-        }
-        let date = arrow_cast::parse::string_to_datetime(&tz, text).map_err(Failure::from_error)?;
-        let nanos = i64::from(date.timestamp_subsec_nanos());
-        if nanos >= 1_000_000_000 || nanos % (1_000_000_000 / factor) != 0 {
-            return Err("Timestamp would lose precision at the column's unit (leap seconds are unsupported)".into());
-        }
-        i64::try_from(
-            i128::from(date.timestamp()) * i128::from(factor)
-                + i128::from(nanos / (1_000_000_000 / factor)),
-        )
-        .map_err(|_| "Timestamp overflows signed 64-bit storage")?
-    } else {
+    if !iso_shape(text, timezone.is_some()) {
+        return Err("Expected ISO 8601 date and time; timezone-bearing columns require an explicit offset, timezone-free columns forbid offsets".into());
+    }
+    let date = arrow_cast::parse::string_to_datetime(&tz, text).map_err(Failure::from_error)?;
+    let nanos = i64::from(date.timestamp_subsec_nanos());
+    if nanos >= 1_000_000_000 || nanos % (1_000_000_000 / factor) != 0 {
         return Err(
-            "Timestamp values must be ISO 8601 strings or signed 64-bit epoch integers".into(),
+            "Timestamp would lose precision at the column's unit (leap seconds are unsupported)"
+                .into(),
         );
-    };
-
+    }
+    let ticks = i64::try_from(
+        i128::from(date.timestamp()) * i128::from(factor)
+            + i128::from(nanos / (1_000_000_000 / factor)),
+    )
+    .map_err(|_| "Timestamp overflows signed 64-bit storage")?;
     validate(ticks, factor)?;
     Ok(ticks)
+}
+
+pub(crate) fn value(
+    value: &Value,
+    unit: &TimeUnit,
+    timezone: Option<&str>,
+) -> Result<i64, Failure> {
+    if let Some(ticks) = value.as_i64() {
+        from_i64(ticks, unit, timezone)
+    } else if let Some(text) = value.as_str() {
+        from_str(text, unit, timezone)
+    } else {
+        Err("Timestamp values must be ISO 8601 strings or signed 64-bit epoch integers".into())
+    }
 }
 
 pub(crate) fn validate(ticks: i64, factor: i64) -> Result<(), Failure> {
@@ -168,22 +187,21 @@ fn iso_shape(text: &str, zoned: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::{batches_to_json, typed_record_batch};
+    use arrow_array::{TimestampNanosecondArray, TimestampSecondArray};
+    use arrow_cast::display::{ArrayFormatter, FormatOptions};
     use arrow_schema::Field;
-    use serde_json::json;
 
     #[test]
-    fn nanosecond_extremes_round_trip_through_iso_json() {
-        let schema = Arc::new(Schema::new(vec![Field::new(
-            "at",
-            data_type("nanosecond", Some("UTC".into())).unwrap(),
-            true,
-        )]));
-        for ticks in [i64::MIN, -1, 0, 1, i64::MAX] {
-            let batch =
-                typed_record_batch(&json!([{"at": ticks}]).to_string(), schema.clone()).unwrap();
-            let json = batches_to_json(vec![batch.clone()]).unwrap();
-            assert_eq!(typed_record_batch(&json, schema.clone()).unwrap(), batch);
+    fn nanosecond_extremes_round_trip_through_iso_formatting() {
+        let ticks = vec![i64::MIN, -1, 0, 1, i64::MAX];
+        let array = TimestampNanosecondArray::from(ticks.clone()).with_timezone("UTC");
+        let formatter = ArrayFormatter::try_new(&array, &FormatOptions::default()).unwrap();
+        for (index, expected) in ticks.into_iter().enumerate() {
+            let formatted = formatter.value(index).to_string();
+            assert_eq!(
+                from_str(&formatted, &TimeUnit::Nanosecond, Some("UTC")).unwrap(),
+                expected
+            );
         }
     }
 
@@ -196,51 +214,35 @@ mod tests {
             (TimeUnit::Nanosecond, 1_000_000_000),
         ] {
             assert_eq!(
-                value(&json!("1969-12-31T23:59:59Z"), &unit, Some("UTC")).unwrap(),
+                from_str("1969-12-31T23:59:59Z", &unit, Some("UTC")).unwrap(),
                 -scale
             );
             assert_eq!(
-                value(&json!("1970-01-01T01:00:00+01:00"), &unit, Some("UTC")).unwrap(),
+                from_str("1970-01-01T01:00:00+01:00", &unit, Some("UTC")).unwrap(),
                 0
             );
-            assert!(value(&json!(1.5), &unit, None).is_err());
-            assert!(value(
-                &json!("2024-01-01T00:00:00.0000000001Z"),
-                &unit,
-                Some("UTC")
-            )
-            .is_err());
-            assert!(value(&json!("2016-12-31T23:59:60Z"), &unit, Some("UTC")).is_err());
+            assert!(from_str("2024-01-01T00:00:00.0000000001Z", &unit, Some("UTC")).is_err());
+            assert!(from_str("2016-12-31T23:59:60Z", &unit, Some("UTC")).is_err());
         }
-        assert!(value(
-            &json!("1970-01-01T00:00:00.1Z"),
-            &TimeUnit::Second,
-            Some("UTC")
-        )
-        .is_err());
-        assert!(value(
-            &json!("1970-01-01T00:00:00.0001Z"),
+        assert!(from_str("1970-01-01T00:00:00.1Z", &TimeUnit::Second, Some("UTC")).is_err());
+        assert!(from_str(
+            "1970-01-01T00:00:00.0001Z",
             &TimeUnit::Millisecond,
             Some("UTC")
         )
         .is_err());
-        assert!(value(
-            &json!("1970-01-01T00:00:00.0000001Z"),
+        assert!(from_str(
+            "1970-01-01T00:00:00.0000001Z",
             &TimeUnit::Microsecond,
             Some("UTC")
         )
         .is_err());
-        assert!(value(
-            &json!("9999-01-01T00:00:00Z"),
-            &TimeUnit::Nanosecond,
-            Some("UTC")
-        )
-        .is_err());
-        assert!(value(&json!(253_402_300_800_i64), &TimeUnit::Second, None).is_err());
-        assert!(value(&json!(-62_135_596_801_i64), &TimeUnit::Second, None).is_err());
-        assert!(value(&json!("0000-01-01T00:00:00"), &TimeUnit::Second, None).is_err());
+        assert!(from_str("9999-01-01T00:00:00Z", &TimeUnit::Nanosecond, Some("UTC")).is_err());
+        assert!(from_i64(253_402_300_800, &TimeUnit::Second, None).is_err());
+        assert!(from_i64(-62_135_596_801, &TimeUnit::Second, None).is_err());
+        assert!(from_str("0000-01-01T00:00:00", &TimeUnit::Second, None).is_err());
         assert_eq!(
-            value(&json!("9999-12-31T23:59:59"), &TimeUnit::Second, None).unwrap(),
+            from_str("9999-12-31T23:59:59", &TimeUnit::Second, None).unwrap(),
             253_402_300_799
         );
     }
@@ -252,13 +254,24 @@ mod tests {
             data_type("second", Some("Europe/Paris".into())).unwrap(),
             true,
         )]));
-        let json = r#"[{"at":"1900-01-01T00:00:00Z"},{"at":null}]"#;
-        let batch = typed_record_batch(json, schema.clone()).unwrap();
-        let output = batches_to_json(vec![batch.clone()]).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&output).unwrap(),
-            serde_json::from_str::<Value>(json).unwrap()
+        let instant = from_str(
+            "1900-01-01T00:00:00Z",
+            &TimeUnit::Second,
+            Some("Europe/Paris"),
+        )
+        .unwrap();
+        let array = Arc::new(
+            TimestampSecondArray::from(vec![Some(instant), None]).with_timezone("Europe/Paris"),
         );
-        assert_eq!(typed_record_batch(&output, schema).unwrap(), batch);
+        let batch = RecordBatch::try_new(schema, vec![array]).unwrap();
+        let utc = utc_batch(batch).unwrap();
+        let formatter =
+            ArrayFormatter::try_new(utc.column(0).as_ref(), &FormatOptions::default()).unwrap();
+        let formatted = formatter.value(0).to_string();
+        assert_eq!(formatted, "1900-01-01T00:00:00Z");
+        assert_eq!(
+            from_str(&formatted, &TimeUnit::Second, Some("Europe/Paris")).unwrap(),
+            instant
+        );
     }
 }

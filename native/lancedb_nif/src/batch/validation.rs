@@ -40,16 +40,12 @@ enum Kind {
 
 impl Validation {
     pub(crate) fn prepare(schema: SchemaRef) -> Result<Self, Failure> {
-        Self::prepare_checks(schema, true)
-    }
-
-    fn prepare_checks(schema: SchemaRef, writing: bool) -> Result<Self, Failure> {
         let columns = schema
             .fields()
             .iter()
             .enumerate()
             .filter_map(|(index, field)| {
-                Constraint::prepare(field, writing)
+                Constraint::prepare(field)
                     .transpose()
                     .map(|child| child.map(|child| (index, child)))
             })
@@ -74,13 +70,13 @@ impl Validation {
 }
 
 impl Constraint {
-    fn prepare(field: &Field, writing: bool) -> Result<Option<Self>, Failure> {
+    fn prepare(field: &Field) -> Result<Option<Self>, Failure> {
         let data_type = field.data_type();
         let kind = if lance_arrow::json::is_json_field(field) {
             Some(Kind::Json)
-        } else if writing && crate::blob::schema::is_input(field) {
+        } else if crate::blob::schema::is_input(field) {
             Some(Kind::Blob)
-        } else if let Some(scalar) = Scalar::prepare(data_type).filter(|_| writing) {
+        } else if let Some(scalar) = Scalar::prepare(data_type) {
             Some(Kind::Scalar(scalar))
         } else {
             match data_type {
@@ -89,7 +85,7 @@ impl Constraint {
                         .iter()
                         .enumerate()
                         .filter_map(|(index, field)| {
-                            Self::prepare(field, writing)
+                            Self::prepare(field)
                                 .transpose()
                                 .map(|child| child.map(|child| (index, child)))
                         })
@@ -97,20 +93,17 @@ impl Constraint {
                     (!children.is_empty()).then_some(Kind::Struct(children))
                 }
                 DataType::List(item) | DataType::LargeList(item) => {
-                    Self::prepare(item, writing)?.map(|child| Kind::List(Box::new(child)))
+                    Self::prepare(item)?.map(|child| Kind::List(Box::new(child)))
                 }
                 DataType::FixedSizeList(item, _) => {
                     // Vector parents may be null, but their elements never may.
-                    let item = item.as_ref().clone().with_nullable(!writing);
-                    Self::prepare(&item, writing)?.map(|child| Kind::List(Box::new(child)))
+                    let item = item.as_ref().clone().with_nullable(false);
+                    Self::prepare(&item)?.map(|child| Kind::List(Box::new(child)))
                 }
                 DataType::Dictionary(_, value) => {
                     // A required dictionary also rejects keys referring to null values.
                     let value = Field::new("value", value.as_ref().clone(), field.is_nullable());
-                    Self::prepare(&value, writing)?.map(|child| Kind::Dictionary(Box::new(child)))
-                }
-                DataType::Map(entries, _) if !writing => {
-                    Self::prepare(entries, false)?.map(|child| Kind::List(Box::new(child)))
+                    Self::prepare(&value)?.map(|child| Kind::Dictionary(Box::new(child)))
                 }
                 DataType::Map(entries, _) => {
                     let fields = crate::extended_value::map_fields(entries)?;
@@ -119,16 +112,16 @@ impl Constraint {
                             fields[0].data_type(),
                         ))])
                         .map_err(Failure::from_error)?,
-                        entries: Self::prepare(entries, writing)?.map(Box::new),
+                        entries: Self::prepare(entries)?.map(Box::new),
                     })
                 }
                 _ => None,
             }
         };
         Ok(kind
-            .or_else(|| (writing && !field.is_nullable()).then_some(Kind::Nullability))
+            .or_else(|| (!field.is_nullable()).then_some(Kind::Nullability))
             .map(|kind| Self {
-                nullable: !writing || field.is_nullable(),
+                nullable: field.is_nullable(),
                 kind,
             }))
     }
@@ -286,13 +279,6 @@ fn validate_dictionary<K: ArrowDictionaryKeyType>(
 #[cfg(test)]
 pub(crate) fn validate(batch: &RecordBatch) -> Result<(), Failure> {
     Validation::prepare(batch.schema())?.validate(batch)
-}
-
-// Row conversion must guard the SDK's unchecked JSONB decoder, including IPC
-// imports and existing datasets. Other output values retain Arrow's semantics.
-#[cfg(test)]
-pub(crate) fn validate_json(batch: &RecordBatch) -> Result<(), Failure> {
-    Validation::prepare_checks(batch.schema(), false)?.validate(batch)
 }
 
 #[cfg(test)]

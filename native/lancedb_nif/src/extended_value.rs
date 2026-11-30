@@ -1,4 +1,4 @@
-//! Exact values for the Arrow types that need more than JSON's scalar coercions.
+//! Exact values for the Arrow types that need more than scalar coercions.
 use crate::error::Failure;
 use arrow_schema::{DataType, Field, Fields, TimeUnit};
 use serde_json::Value;
@@ -31,10 +31,7 @@ pub(crate) fn decimal_type(precision: u8, scale: i8, maximum: u8) -> Result<(), 
 
 /// Canonical decimal text, rejecting overflow and any non-zero truncated digits.
 /// Floats are deliberately excluded: their decimal representation is not exact.
-pub(crate) fn decimal(value: &Value, precision: u8, scale: i8) -> Result<String, Failure> {
-    let text = value
-        .as_str()
-        .ok_or("Decimals require plain decimal strings")?;
+pub(crate) fn decimal_str(text: &str, precision: u8, scale: i8) -> Result<String, Failure> {
     let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
     let parts: Vec<_> = unsigned.split('.').collect();
     if parts.is_empty()
@@ -87,6 +84,13 @@ pub(crate) fn decimal(value: &Value, precision: u8, scale: i8) -> Result<String,
     Ok(format!("{}{digits}", if negative { "-" } else { "" }))
 }
 
+pub(crate) fn decimal(value: &Value, precision: u8, scale: i8) -> Result<String, Failure> {
+    let text = value
+        .as_str()
+        .ok_or("Decimals require plain decimal strings")?;
+    decimal_str(text, precision, scale)
+}
+
 pub(crate) fn unit_factor(unit: &TimeUnit) -> i64 {
     match unit {
         TimeUnit::Second => 1,
@@ -96,47 +100,52 @@ pub(crate) fn unit_factor(unit: &TimeUnit) -> i64 {
     }
 }
 
-pub(crate) fn time(value: &Value, unit: &TimeUnit) -> Result<i64, Failure> {
+pub(crate) fn time_i64(ticks: i64, unit: &TimeUnit) -> Result<i64, Failure> {
+    validate_time(ticks, unit_factor(unit))?;
+    Ok(ticks)
+}
+
+pub(crate) fn time_str(text: &str, unit: &TimeUnit) -> Result<i64, Failure> {
     let factor = unit_factor(unit);
-    let ticks = if let Some(ticks) = value.as_i64() {
-        ticks
-    } else {
-        let text = value
-            .as_str()
-            .ok_or("Times require ISO time strings or integer ticks since midnight")?;
-        let b = text.as_bytes();
-        if b.len() < 8
-            || b[2] != b':'
-            || b[5] != b':'
-            || ![0, 1, 3, 4, 6, 7].iter().all(|i| b[*i].is_ascii_digit())
-        {
-            return Err("Time must have HH:MM:SS with optional fractional seconds".into());
+    let b = text.as_bytes();
+    if b.len() < 8
+        || b[2] != b':'
+        || b[5] != b':'
+        || ![0, 1, 3, 4, 6, 7].iter().all(|i| b[*i].is_ascii_digit())
+    {
+        return Err("Time must have HH:MM:SS with optional fractional seconds".into());
+    }
+    let number = |a: usize| i64::from(b[a] - b'0') * 10 + i64::from(b[a + 1] - b'0');
+    let (h, m, s) = (number(0), number(3), number(6));
+    if h >= 24 || m >= 60 || s >= 60 {
+        return Err("Time must be within a day; leap seconds are unsupported".into());
+    }
+    let mut nanos = 0;
+    if b.len() > 8 {
+        if b[8] != b'.' || !(10..=18).contains(&b.len()) || !b[9..].iter().all(u8::is_ascii_digit) {
+            return Err("Time fraction must contain one through nine digits".into());
         }
-        let number = |a: usize| i64::from(b[a] - b'0') * 10 + i64::from(b[a + 1] - b'0');
-        let (h, m, s) = (number(0), number(3), number(6));
-        if h >= 24 || m >= 60 || s >= 60 {
-            return Err("Time must be within a day; leap seconds are unsupported".into());
+        for digit in &b[9..] {
+            nanos = nanos * 10 + i64::from(digit - b'0');
         }
-        let mut nanos = 0;
-        if b.len() > 8 {
-            if b[8] != b'.'
-                || !(10..=18).contains(&b.len())
-                || !b[9..].iter().all(u8::is_ascii_digit)
-            {
-                return Err("Time fraction must contain one through nine digits".into());
-            }
-            for digit in &b[9..] {
-                nanos = nanos * 10 + i64::from(digit - b'0');
-            }
-            nanos *= 10_i64.pow((18 - b.len()) as u32);
-        }
-        if nanos % (1_000_000_000 / factor) != 0 {
-            return Err("Time would lose precision at the column unit".into());
-        }
-        (h * 3600 + m * 60 + s) * factor + nanos / (1_000_000_000 / factor)
-    };
+        nanos *= 10_i64.pow((18 - b.len()) as u32);
+    }
+    if nanos % (1_000_000_000 / factor) != 0 {
+        return Err("Time would lose precision at the column unit".into());
+    }
+    let ticks = (h * 3600 + m * 60 + s) * factor + nanos / (1_000_000_000 / factor);
     validate_time(ticks, factor)?;
     Ok(ticks)
+}
+
+pub(crate) fn time(value: &Value, unit: &TimeUnit) -> Result<i64, Failure> {
+    if let Some(ticks) = value.as_i64() {
+        time_i64(ticks, unit)
+    } else if let Some(text) = value.as_str() {
+        time_str(text, unit)
+    } else {
+        Err("Times require ISO time strings or integer ticks since midnight".into())
+    }
 }
 
 pub(crate) fn validate_time(ticks: i64, factor: i64) -> Result<(), Failure> {
@@ -217,9 +226,10 @@ pub(crate) fn map(value: &mut Value, entries: &Field) -> Result<(), Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::{batches_to_json, typed_record_batch};
-    use crate::schema::definition::explicit_schema;
-    use serde_json::json;
+    use arrow_array::{
+        types::{Decimal128Type, Decimal256Type},
+        Decimal128Array, Decimal256Array,
+    };
 
     #[test]
     fn decimal_storage_is_exact_at_precision_and_negative_scale_boundaries() {
@@ -237,18 +247,34 @@ mod tests {
             (256, 76, -2, "1200".into(), "1200".into()),
             (128, 3, -2, "0.0000".into(), "000".into()),
         ] {
-            let schema = explicit_schema(&json!([{"name":"value", "type":format!("decimal{bits}"), "precision":precision, "scale":scale, "nullable":true}]).to_string()).unwrap();
-            let batch =
-                typed_record_batch(&json!([{"value":input}]).to_string(), schema.clone()).unwrap();
-            let output = batches_to_json(vec![batch.clone()]).unwrap();
+            let canonical = decimal_str(&input, precision, scale).unwrap();
+            let formatted = if bits == 128 {
+                let parsed = arrow_cast::parse::parse_decimal::<Decimal128Type>(
+                    &canonical, precision, scale,
+                )
+                .unwrap();
+                let array = Decimal128Array::from(vec![Some(parsed)])
+                    .with_precision_and_scale(precision, scale)
+                    .unwrap();
+                array.value_as_string(0)
+            } else {
+                let parsed = arrow_cast::parse::parse_decimal::<Decimal256Type>(
+                    &canonical, precision, scale,
+                )
+                .unwrap();
+                let array = Decimal256Array::from(vec![Some(parsed)])
+                    .with_precision_and_scale(precision, scale)
+                    .unwrap();
+                array.value_as_string(0)
+            };
+            assert_eq!(formatted, expected);
             assert_eq!(
-                serde_json::from_str::<Value>(&output).unwrap(),
-                json!([{"value":expected}])
+                decimal_str(&formatted, precision, scale).unwrap(),
+                canonical
             );
-            assert_eq!(typed_record_batch(&output, schema).unwrap(), batch);
         }
         for value in ["0.001", "1000.00", ".1", "1.", "1e2", "--1", "１２"] {
-            assert!(decimal(&json!(value), 5, 2).is_err(), "{value}");
+            assert!(decimal_str(value, 5, 2).is_err(), "{value}");
         }
         assert!(decimal_type(0, 0, 38).is_err());
         assert!(decimal_type(39, 0, 38).is_err());
@@ -263,17 +289,17 @@ mod tests {
             (TimeUnit::Microsecond, 86_399_999_999),
             (TimeUnit::Nanosecond, 86_399_999_999_999),
         ] {
-            assert_eq!(time(&json!(maximum), &unit).unwrap(), maximum);
-            assert!(time(&json!(maximum + 1), &unit).is_err());
-            assert!(time(&json!(-1), &unit).is_err());
-            assert!(time(&json!("23:59:60"), &unit).is_err());
+            assert_eq!(time_i64(maximum, &unit).unwrap(), maximum);
+            assert!(time_i64(maximum + 1, &unit).is_err());
+            assert!(time_i64(-1, &unit).is_err());
+            assert!(time_str("23:59:60", &unit).is_err());
             assert_eq!(super::unit(unit_name(&unit)).unwrap(), unit);
         }
         assert_eq!(
-            time(&json!("00:00:00.000000001"), &TimeUnit::Nanosecond).unwrap(),
+            time_str("00:00:00.000000001", &TimeUnit::Nanosecond).unwrap(),
             1
         );
-        assert!(time(&json!("00:00:00.000000001"), &TimeUnit::Microsecond).is_err());
+        assert!(time_str("00:00:00.000000001", &TimeUnit::Microsecond).is_err());
         assert!(unit("minute").is_err());
     }
 }

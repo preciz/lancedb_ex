@@ -308,8 +308,7 @@ fn stream_close<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::batches_to_json;
-    use arrow_array::Int64Array;
+    use arrow_array::{cast::AsArray, types::Int64Type, Int64Array};
     use futures::Stream;
     use std::pin::Pin;
     use std::sync::{
@@ -381,13 +380,9 @@ mod tests {
             assert_eq!(polls.load(Ordering::SeqCst), 0);
             for expected in [vec![1, 2], vec![3, 4], vec![5]] {
                 let batch = cursor.next().await.unwrap().unwrap();
-                let json = batches_to_json(vec![batch]).unwrap();
-                let rows: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
                 assert_eq!(
-                    rows.iter()
-                        .map(|r| r["id"].as_i64().unwrap())
-                        .collect::<Vec<_>>(),
-                    expected
+                    batch.column(0).as_primitive::<Int64Type>().values(),
+                    expected.as_slice()
                 );
                 assert_eq!(polls.load(Ordering::SeqCst), 1);
             }

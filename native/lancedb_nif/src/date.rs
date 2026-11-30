@@ -3,29 +3,39 @@ use crate::error::Failure;
 use arrow_schema::{DataType, TimeUnit};
 use serde_json::Value;
 
+pub(crate) fn from_str(text: &str, data_type: &DataType) -> Result<i64, Failure> {
+    let scale = date_scale(data_type);
+    if text.len() != 10 || text.as_bytes()[4] != b'-' || text.as_bytes()[7] != b'-' {
+        return Err("Dates must be YYYY-MM-DD strings or epoch integers".into());
+    }
+    let seconds = crate::timestamp::from_str(&format!("{text}T00:00:00"), &TimeUnit::Second, None)?;
+    let ticks = seconds / 86_400 * scale;
+    validate(ticks, scale)?;
+    Ok(ticks)
+}
+
+pub(crate) fn from_i64(ticks: i64, data_type: &DataType) -> Result<i64, Failure> {
+    let scale = date_scale(data_type);
+    validate(ticks, scale)?;
+    Ok(ticks)
+}
+
 pub(crate) fn value(value: &Value, data_type: &DataType) -> Result<i64, Failure> {
-    let scale = if data_type == &DataType::Date64 {
+    if let Some(text) = value.as_str() {
+        from_str(text, data_type)
+    } else if let Some(ticks) = value.as_i64() {
+        from_i64(ticks, data_type)
+    } else {
+        Err("Dates must be YYYY-MM-DD strings or epoch integers".into())
+    }
+}
+
+fn date_scale(data_type: &DataType) -> i64 {
+    if data_type == &DataType::Date64 {
         86_400_000
     } else {
         1
-    };
-    let ticks = if let Some(text) = value.as_str() {
-        if text.len() != 10 || text.as_bytes()[4] != b'-' || text.as_bytes()[7] != b'-' {
-            return Err("Dates must be YYYY-MM-DD strings or epoch integers".into());
-        }
-        let seconds = crate::timestamp::value(
-            &Value::String(format!("{text}T00:00:00")),
-            &TimeUnit::Second,
-            None,
-        )?;
-        seconds / 86_400 * scale
-    } else {
-        value
-            .as_i64()
-            .ok_or("Dates must be YYYY-MM-DD strings or epoch integers")?
-    };
-    validate(ticks, scale)?;
-    Ok(ticks)
+    }
 }
 
 pub(crate) fn validate(ticks: i64, scale: i64) -> Result<(), Failure> {
@@ -41,7 +51,6 @@ pub(crate) fn validate(ticks: i64, scale: i64) -> Result<(), Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn dates_validate_calendar_range_and_midnight() {
@@ -50,22 +59,24 @@ mod tests {
             ("1969-12-31", -1),
             ("9999-12-31", 2_932_896),
         ] {
-            assert_eq!(value(&json!(text), &DataType::Date32).unwrap(), days);
+            assert_eq!(from_str(text, &DataType::Date32).unwrap(), days);
             assert_eq!(
-                value(&json!(text), &DataType::Date64).unwrap(),
+                from_str(text, &DataType::Date64).unwrap(),
+                days * 86_400_000
+            );
+            assert_eq!(from_i64(days, &DataType::Date32).unwrap(), days);
+            assert_eq!(
+                from_i64(days * 86_400_000, &DataType::Date64).unwrap(),
                 days * 86_400_000
             );
         }
-        for bad in [
-            json!("2023-02-29"),
-            json!("2024-01-01T00:00:00"),
-            json!(-719_163),
-            json!(2_932_897),
-            json!(1.5),
-        ] {
-            assert!(value(&bad, &DataType::Date32).is_err(), "{bad}");
+        for bad in ["2023-02-29", "2024-01-01T00:00:00"] {
+            assert!(from_str(bad, &DataType::Date32).is_err(), "{bad}");
         }
-        assert!(value(&json!(1), &DataType::Date64).is_err());
-        assert!(value(&json!(-1), &DataType::Date64).is_err());
+        for bad in [-719_163, 2_932_897] {
+            assert!(from_i64(bad, &DataType::Date32).is_err(), "{bad}");
+        }
+        assert!(from_i64(1, &DataType::Date64).is_err());
+        assert!(from_i64(-1, &DataType::Date64).is_err());
     }
 }

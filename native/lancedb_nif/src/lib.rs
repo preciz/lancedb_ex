@@ -2,8 +2,6 @@
 mod extended_value;
 mod json_value;
 mod outcome;
-#[cfg(test)]
-mod row_adapter;
 mod term_codec;
 mod wire;
 
@@ -15,8 +13,6 @@ mod branch;
 mod bulk;
 mod cache;
 mod cloning;
-#[cfg(test)]
-mod codec;
 mod compat;
 mod connection;
 mod creation;
