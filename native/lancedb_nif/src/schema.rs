@@ -76,7 +76,7 @@ async fn add_columns_impl(
     let planned = table_res
         .table
         .query()
-        .select(Select::Dynamic(projection.clone()))
+        .select(Select::Dynamic(projection))
         .limit(1)
         .execute()
         .await
@@ -94,35 +94,9 @@ async fn add_columns_impl(
                 .map_err(Failure::from_error)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    storage::StorageSchema::prepare(std::sync::Arc::new(arrow_schema::Schema::new(
-        fields.clone(),
-    )))?;
+    storage::StorageSchema::prepare(std::sync::Arc::new(arrow_schema::Schema::new(fields)))?;
     drop(planned);
-    if crate::compat::storage::is_legacy_table(&table_res.table).await? {
-        use futures::TryStreamExt;
-        let mut preview = table_res
-            .table
-            .query()
-            .select(Select::Dynamic(projection))
-            .execute()
-            .await
-            .map_err(|e| {
-                let message = format!("Invalid column expressions: {e}");
-                Failure::from_error(e).context(message)
-            })?;
-        while let Some(batch) = preview.try_next().await.map_err(Failure::from_error)? {
-            for field in &fields {
-                let col = batch
-                    .column_by_name(field.name())
-                    .ok_or("Missing evaluated column expression")?;
-                crate::compat::storage::validate_legacy_field_array(
-                    col.as_ref(),
-                    field,
-                    field.name(),
-                )?;
-            }
-        }
-    }
+    crate::compat::storage::ensure_v2_table(&table_res.table).await?;
     table_res
         .table
         .add_columns()
@@ -219,6 +193,7 @@ async fn alter_columns_impl(
     changes_json: String,
 ) -> Result<u64, Failure> {
     table_res.ensure_mutable()?;
+    crate::compat::storage::ensure_v2_table(&table_res.table).await?;
     let changes: Vec<Alteration> =
         serde_json::from_str(&changes_json).map_err(Failure::from_error)?;
 
@@ -231,16 +206,20 @@ async fn alter_columns_impl(
     let names: Vec<_> = changes.iter().map(|change| change.path.clone()).collect();
     let paths = paths(&schema, &names)?;
     validate_renames(&schema, &changes, &paths)?;
+    let mut float_checks: Vec<(String, arrow_schema::DataType)> = Vec::new();
     let changes: Vec<_> = changes
         .into_iter()
         .map(|change| {
             let data_type = change
                 .r#type
                 .map(|definition| {
-                    storage::prepare_cast(
-                        schema.field(&change.path).ok_or("Missing cast field")?,
-                        definition.into_arrow()?,
-                    )
+                    let field = schema.field(&change.path).ok_or("Missing cast field")?;
+                    let target = storage::prepare_cast(field, definition.into_arrow()?)?;
+                    let source = arrow_schema::Field::from(field);
+                    if needs_float_finite_check(source.data_type(), &target) {
+                        float_checks.push((change.path.clone(), target.clone()));
+                    }
+                    Ok::<_, Failure>(target)
                 })
                 .transpose()?;
             Ok(lancedb::table::ColumnAlteration {
@@ -251,6 +230,9 @@ async fn alter_columns_impl(
             })
         })
         .collect::<Result<Vec<_>, Failure>>()?;
+    if !float_checks.is_empty() {
+        validate_narrowing_float_casts(&table_res.table, &arrow, &float_checks).await?;
+    }
     table_res
         .table
         .alter_columns(&changes)
@@ -260,6 +242,206 @@ async fn alter_columns_impl(
             let message = format!("Failed to alter columns: {e}");
             Failure::write_error(e).context(message)
         })
+}
+
+fn needs_float_finite_check(from: &arrow_schema::DataType, to: &arrow_schema::DataType) -> bool {
+    use arrow_schema::DataType;
+
+    match (from, to) {
+        (
+            DataType::Float64 | DataType::Decimal128(_, _) | DataType::Decimal256(_, _),
+            DataType::Float32,
+        ) => true,
+        (
+            DataType::Utf8 | DataType::LargeUtf8,
+            DataType::Float16 | DataType::Float32 | DataType::Float64,
+        ) => true,
+        (src, DataType::Float16)
+            if !matches!(
+                src,
+                DataType::Float16
+                    | DataType::Int8
+                    | DataType::Int16
+                    | DataType::UInt8
+                    | DataType::Boolean
+                    | DataType::Null
+            ) =>
+        {
+            true
+        }
+        (DataType::List(a), DataType::List(b))
+        | (DataType::LargeList(a), DataType::LargeList(b))
+        | (DataType::FixedSizeList(a, _), DataType::FixedSizeList(b, _))
+        | (DataType::Map(a, _), DataType::Map(b, _)) => {
+            needs_float_finite_check(a.data_type(), b.data_type())
+        }
+        (DataType::Dictionary(_, a), DataType::Dictionary(_, b)) => {
+            needs_float_finite_check(a.as_ref(), b.as_ref())
+        }
+        (DataType::Struct(a), DataType::Struct(b)) => a
+            .iter()
+            .zip(b.iter())
+            .any(|(fa, fb)| needs_float_finite_check(fa.data_type(), fb.data_type())),
+        _ => false,
+    }
+}
+
+async fn validate_narrowing_float_casts(
+    table: &lancedb::Table,
+    schema: &arrow_schema::Schema,
+    checks: &[(String, arrow_schema::DataType)],
+) -> Result<(), Failure> {
+    use futures::TryStreamExt;
+
+    let mut projection = Vec::with_capacity(checks.len());
+    let mut aliases = Vec::with_capacity(checks.len());
+    for (index, (path, target)) in checks.iter().enumerate() {
+        let mut alias = format!("__lancedb_cast_check_{index}");
+        while schema.field_with_name(&alias).is_ok() {
+            alias.push('_');
+        }
+        projection.push((
+            alias.clone(),
+            lance::datatypes::escape_field_path_for_project(path),
+        ));
+        aliases.push((alias, path.as_str(), target));
+    }
+    let mut stream = table
+        .query()
+        .select(Select::Dynamic(projection))
+        .execute()
+        .await
+        .map_err(Failure::from_error)?;
+    while let Some(batch) = stream.try_next().await.map_err(Failure::from_error)? {
+        for (alias, path, target) in &aliases {
+            let col = batch
+                .column_by_name(alias)
+                .ok_or("Missing cast validation column")?;
+            let casted = arrow_cast::cast(col.as_ref(), target).map_err(Failure::from_error)?;
+            validate_finite_floats(casted.as_ref(), path, target)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_finite_floats(
+    array: &dyn arrow_array::Array,
+    path: &str,
+    target: &arrow_schema::DataType,
+) -> Result<(), Failure> {
+    use arrow_array::{cast::AsArray, types::*, Array};
+    use arrow_schema::DataType;
+
+    let overflow = || {
+        Failure::new(
+            "invalid_data",
+            format!("Casting '{path}' to {target} overflows finite values to non-finite floats"),
+        )
+    };
+    match array.data_type() {
+        DataType::Float16 => {
+            let a = array.as_primitive::<Float16Type>();
+            for i in 0..a.len() {
+                if !a.is_null(i) && !a.value(i).is_finite() {
+                    return Err(overflow());
+                }
+            }
+        }
+        DataType::Float32 => {
+            let a = array.as_primitive::<Float32Type>();
+            for i in 0..a.len() {
+                if !a.is_null(i) && !a.value(i).is_finite() {
+                    return Err(overflow());
+                }
+            }
+        }
+        DataType::Float64 => {
+            let a = array.as_primitive::<Float64Type>();
+            for i in 0..a.len() {
+                if !a.is_null(i) && !a.value(i).is_finite() {
+                    return Err(overflow());
+                }
+            }
+        }
+        DataType::List(_) => {
+            let list = array.as_list::<i32>();
+            let offsets = list.value_offsets();
+            for i in 0..list.len() {
+                if !list.is_null(i) {
+                    let start = offsets[i] as usize;
+                    let end = offsets[i + 1] as usize;
+                    if end > start {
+                        validate_finite_floats(
+                            list.values().slice(start, end - start).as_ref(),
+                            path,
+                            target,
+                        )?;
+                    }
+                }
+            }
+        }
+        DataType::LargeList(_) => {
+            let list = array.as_list::<i64>();
+            let offsets = list.value_offsets();
+            for i in 0..list.len() {
+                if !list.is_null(i) {
+                    let start = offsets[i] as usize;
+                    let end = offsets[i + 1] as usize;
+                    if end > start {
+                        validate_finite_floats(
+                            list.values().slice(start, end - start).as_ref(),
+                            path,
+                            target,
+                        )?;
+                    }
+                }
+            }
+        }
+        DataType::FixedSizeList(_, size) => {
+            let list = array.as_fixed_size_list();
+            let stride = usize::try_from(*size).unwrap_or(0);
+            if stride > 0 {
+                for i in 0..list.len() {
+                    if !list.is_null(i) {
+                        validate_finite_floats(
+                            list.values().slice(i * stride, stride).as_ref(),
+                            path,
+                            target,
+                        )?;
+                    }
+                }
+            }
+        }
+        DataType::Struct(_) => {
+            let st = array.as_struct();
+            if st.null_count() == 0 {
+                for col in st.columns() {
+                    validate_finite_floats(col.as_ref(), path, target)?;
+                }
+            } else {
+                for i in 0..st.len() {
+                    if !st.is_null(i) {
+                        for col in st.columns() {
+                            validate_finite_floats(col.slice(i, 1).as_ref(), path, target)?;
+                        }
+                    }
+                }
+            }
+        }
+        DataType::Dictionary(_, _) => {
+            let unpacked = arrow_cast::cast(
+                array,
+                match array.data_type() {
+                    DataType::Dictionary(_, v) => v.as_ref(),
+                    _ => unreachable!(),
+                },
+            )
+            .map_err(Failure::from_error)?;
+            validate_finite_floats(unpacked.as_ref(), path, target)?;
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

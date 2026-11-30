@@ -84,8 +84,8 @@ defmodule LanceDB.Connection do
   * `:storage_options` — per-table storage overrides, merged with connection settings.
   * `:max_rows_per_file`, `:max_rows_per_group`, `:max_bytes_per_file` — positive
     uint32 writer limits. Byte limits are soft; omitted values use SDK defaults.
-  * `:data_storage_version` — `:stable`, `:next`, or a version string: `"legacy"`,
-    `"2.0"`, `"2.1"`, `"2.2"`, `"2.3"`. Stable and the default resolve to 2.2 in Lance 14.
+  * `:data_storage_version` — `:stable`, `:next`, or a version string: `"2.0"`,
+    `"2.1"`, `"2.2"`, `"2.3"`. Stable and the default resolve to 2.2 in Lance 14.
   * `:enable_stable_row_ids`, `:enable_v2_manifest_paths` — explicit booleans;
     omitted settings inherit SDK/connection defaults. Blob schemas automatically
     require file format >= 2.2. Enable stable row IDs explicitly to retain blob

@@ -232,4 +232,54 @@ defmodule LanceDB.EvolutionTest do
       assert_raise ArgumentError, fn -> LanceDB.SchemaEvolution.drop_columns(:unused, columns) end
     end
   end
+
+  test "float narrowing rejects overflow to infinity before committing while allowing in-range casts",
+       %{conn: conn} do
+    schema =
+      LanceDB.Schema.new(
+        id: :int64,
+        big_f64: :float64,
+        ok_f64: :float64,
+        scores: {:list, :float64},
+        big_int: :int64
+      )
+
+    {:ok, table} =
+      LanceDB.Connection.create_table(
+        conn,
+        "float_narrowing",
+        [
+          %{id: 1, big_f64: 1.0e100, ok_f64: 1.5, scores: [1.0, 1.0e100], big_int: 70_000},
+          %{id: 2, big_f64: nil, ok_f64: nil, scores: nil, big_int: nil}
+        ],
+        schema: schema
+      )
+
+    assert {:ok, version_before} = LanceDB.History.version(table)
+
+    # Overflowing float64 -> float32, list(float64) -> list(float32), and int64 -> float16 are rejected.
+    assert {:error, %LanceDB.Error{kind: :invalid_data}} =
+             LanceDB.SchemaEvolution.alter_columns(table, big_f64: [type: :float32])
+
+    assert {:error, %LanceDB.Error{kind: :invalid_data}} =
+             LanceDB.SchemaEvolution.alter_columns(table, scores: [type: {:list, :float32}])
+
+    assert {:error, %LanceDB.Error{kind: :invalid_data}} =
+             LanceDB.SchemaEvolution.alter_columns(table, big_int: [type: :float16])
+
+    assert {:ok, ^version_before} = LanceDB.History.version(table)
+
+    # Original table remains readable and untouched.
+    assert {:ok, [%{"id" => 1, "big_f64" => 1.0e100}, %{"id" => 2, "big_f64" => nil}]} =
+             LanceDB.Query.query(table, columns: [:id, :big_f64], order_by: [asc: :id])
+
+    # In-range float64 -> float32 succeeds and remains readable.
+    assert {:ok, %LanceDB.WriteResult{version: v2}} =
+             LanceDB.SchemaEvolution.alter_columns(table, ok_f64: [type: :float32])
+
+    assert v2 > version_before
+
+    assert {:ok, [%{"id" => 1, "ok_f64" => 1.5}, %{"id" => 2, "ok_f64" => nil}]} =
+             LanceDB.Query.query(table, columns: [:id, :ok_f64], order_by: [asc: :id])
+  end
 end

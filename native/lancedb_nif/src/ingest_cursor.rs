@@ -59,17 +59,16 @@ async fn ingest_open_impl(
 ) -> Result<ResourceArc<WriterResource>, Failure> {
     let options = Options::parse(&options)?;
     table.ensure_mutable()?;
+    crate::compat::storage::ensure_v2_table(&table.table).await?;
     let schema = table.table.schema().await.map_err(Failure::from_error)?;
-    let legacy = crate::compat::storage::is_legacy_table(&table.table).await?;
-    let worker =
-        Writer::spawn_operation(schema.clone(), legacy, move |stream, count| async move {
-            let _permit = permit;
-            let version = ingestion::execute(&table.table, stream, options, progress).await?;
-            Ok(WriteOutput::Add(ingestion::WriteResult {
-                inserted: count.load(std::sync::atomic::Ordering::Relaxed),
-                version,
-            }))
-        })?;
+    let worker = Writer::spawn_operation(schema.clone(), move |stream, count| async move {
+        let _permit = permit;
+        let version = ingestion::execute(&table.table, stream, options, progress).await?;
+        Ok(WriteOutput::Add(ingestion::WriteResult {
+            inserted: count.load(std::sync::atomic::Ordering::Relaxed),
+            version,
+        }))
+    })?;
     WriterResource::start(owner, schema, worker)
 }
 
@@ -144,6 +143,7 @@ fn ingest_add_batch(
         let _permit = permit;
         let options = Options::parse(&options)?;
         table.ensure_mutable()?;
+        crate::compat::storage::ensure_v2_table(&table.table).await?;
         let schema = table.table.schema().await.map_err(Failure::from_error)?;
         let batch = crate::compat::json::mask_unreachable(&batch.batch)?;
         let batch = lance_arrow::json::convert_json_columns(&batch).map_err(Failure::from_error)?;
@@ -154,9 +154,6 @@ fn ingest_add_batch(
             &arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.num_rows())),
         )
         .map_err(Failure::from_error)?;
-        if crate::compat::storage::is_legacy_table(&table.table).await? {
-            crate::compat::storage::validate_legacy_values(&batch)?;
-        }
         let inserted = batch.num_rows();
         let version = ingestion::execute(&table.table, batch, options, progress).await?;
         Ok(WriteOutput::Add(ingestion::WriteResult {

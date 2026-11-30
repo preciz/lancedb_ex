@@ -45,7 +45,7 @@ defmodule LanceDB.Creation.Options do
 
   defp validate_version!(opts) do
     if Keyword.has_key?(opts, :data_storage_version) and
-         opts[:data_storage_version] not in ["legacy", "2.0", "2.1", "2.2", "2.3", :stable, :next],
+         opts[:data_storage_version] not in ["2.0", "2.1", "2.2", "2.3", :stable, :next],
        do: raise(ArgumentError, "invalid data_storage_version")
   end
 
