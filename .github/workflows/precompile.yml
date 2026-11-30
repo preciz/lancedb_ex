@@ -152,7 +152,7 @@ jobs:
           mv native "$RUNNER_TEMP/lancedb-native"
           mix test --cover --warnings-as-errors
           mix run scripts/consumer_smoke.exs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: nif-${{ matrix.target }}
           path: artifacts/*
@@ -170,7 +170,7 @@ jobs:
         with:
           otp-version: '29'
           elixir-version: '1.20'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: nif-*
           merge-multiple: true
@@ -197,7 +197,7 @@ jobs:
             exit 1
           fi
           gh release create "$NATIVE_TAG" artifacts/* --target "$SOURCE_REVISION" --title "Native build $SOURCE_REVISION" --notes-file artifacts/provenance.txt --prerelease --latest=false
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: lancedb-precompiled
           path: artifacts/*

@@ -43,7 +43,7 @@ jobs:
         with:
           toolchain: '1.100.1'
           components: rustfmt, clippy
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             deps
@@ -92,7 +92,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.100.1'
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             deps
