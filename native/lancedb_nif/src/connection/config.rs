@@ -17,7 +17,7 @@ impl ConnectionConfig {
         read_consistency_interval_ms: Option<u32>,
     ) -> Self {
         Self {
-            uri,
+            uri: normalize_uri(uri),
             storage_options,
             read_consistency_interval_ms,
         }
@@ -62,9 +62,32 @@ impl ConnectionConfig {
     }
 }
 
+fn normalize_uri(uri: String) -> String {
+    // LanceDB 0.42.1's ConnectBuilder routes any URI starting with "db" (not
+    // only "db://") to its remote cloud connector. Prefix bare relative "db..."
+    // paths with "./" so local directories like "db" or "db/vectors" stay local
+    // while explicit URIs like "db://..." keep remote routing.
+    if uri.starts_with("db") && !uri.contains("://") {
+        format!("./{uri}")
+    } else {
+        uri
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_uri_keeps_local_db_paths_local_and_preserves_schemes() {
+        assert_eq!(normalize_uri("db".into()), "./db");
+        assert_eq!(normalize_uri("db/vectors".into()), "./db/vectors");
+        assert_eq!(normalize_uri("db_prod".into()), "./db_prod");
+        assert_eq!(normalize_uri("./db".into()), "./db");
+        assert_eq!(normalize_uri("/tmp/db".into()), "/tmp/db");
+        assert_eq!(normalize_uri("db://cloud-db".into()), "db://cloud-db");
+        assert_eq!(normalize_uri("s3://bucket/db".into()), "s3://bucket/db");
+    }
 
     #[test]
     fn storage_overrides_preserve_inheritance_and_absent_versus_empty_options() {

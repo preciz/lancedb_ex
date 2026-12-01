@@ -415,6 +415,21 @@ defmodule LanceDB.ContractTest do
     refute Map.has_key?(details, :commit_outcome)
   end
 
+  test "relative paths starting with db open locally while db:// URIs stay remote", %{path: path} do
+    File.cd!(path, fn ->
+      assert {:ok, conn} = LanceDB.connect("db")
+      assert {:ok, _} = LanceDB.Connection.create_table(conn, "docs", [%{id: 1}])
+
+      assert {:ok, same} = LanceDB.connect("./db")
+      assert {:ok, ["docs"]} = LanceDB.Connection.table_names(same)
+
+      assert {:ok, nested} = LanceDB.connect("db/nested")
+      assert {:ok, []} = LanceDB.Connection.table_names(nested)
+
+      assert {:error, %Error{}} = LanceDB.connect("db://cloud-only")
+    end)
+  end
+
   def event(name, _measurements, metadata, pid) do
     send(pid, {:event, name, metadata})
   end
