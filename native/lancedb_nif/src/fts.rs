@@ -224,7 +224,7 @@ fn tokens_json(
 fn tokenize(text: String, analyzer: String) -> Result<String, Failure> {
     let analyzer: FtsAnalyzer = serde_json::from_str(&analyzer).map_err(Failure::from_error)?;
     let builder = fts_builder(Some(analyzer))?;
-    crate::compat::fts::tokenize(|| tokens_json(&text, &builder))?
+    tokens_json(&text, &builder)
 }
 
 #[rustler::nif]
@@ -238,6 +238,6 @@ fn tokenize_table(
 ) -> Result<Atom, Failure> {
     crate::request::read(env, reference, async move {
         let builder = saved_analyzer(&table.table, &selector, &name).await?;
-        crate::compat::fts::tokenize(|| tokens_json(&text, &builder))?
+        tokens_json(&text, &builder)
     })
 }
