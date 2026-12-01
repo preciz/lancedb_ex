@@ -4,10 +4,10 @@ use crate::projection::{project, OutputProjection};
 use crate::query::PreparedQuery;
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
-use futures::{FutureExt, TryStreamExt};
+use futures::TryStreamExt;
 use lance_datafusion::exec::{execute_plan, format_plan};
 use lancedb::query::{ExecutableQuery, QueryExecutionOptions};
-use std::{panic::AssertUnwindSafe, time::Instant};
+use std::time::Instant;
 
 struct Analysis {
     description: String,
@@ -15,45 +15,41 @@ struct Analysis {
 }
 
 // Retain candidate batches only for hybrid fusion. Plain scans discard batches
-// as they are consumed. Unlike the upstream AnalyzeExec drain, propagate errors.
+// as they are consumed while reporting planning, execution, and projected row counts.
 async fn run(
     query: impl ExecutableQuery,
     projection: &OutputProjection,
     retain: bool,
 ) -> Result<Analysis, Failure> {
-    // Analysis drains plans directly, outside the cursor's panic boundary.
-    // Contain upstream tokenizer panics for both plain and hybrid analysis.
-    AssertUnwindSafe(async {
-        let planning = Instant::now();
-        let plan = query
-            .create_plan(QueryExecutionOptions::default())
-            .await
-            .map_err(Failure::from_error)?;
-        let planning_ms = planning.elapsed().as_secs_f64() * 1000.0;
-        let executing = Instant::now();
-        let mut stream = execute_plan(plan.clone(), Default::default()).map_err(Failure::from_error)?;
-        let mut rows = 0usize;
-        let mut batches = Vec::new();
-        while let Some(batch) = stream.try_next().await.map_err(Failure::from_error)? {
-            let batch = project(batch, projection)?;
-            rows += batch.num_rows();
-            if retain {
-                batches.push(batch);
-            }
+    let planning = Instant::now();
+    let plan = query
+        .create_plan(QueryExecutionOptions::default())
+        .await
+        .map_err(Failure::from_error)?;
+    let planning_ms = planning.elapsed().as_secs_f64() * 1000.0;
+    let executing = Instant::now();
+    let mut stream = execute_plan(plan.clone(), Default::default()).map_err(Failure::from_error)?;
+    let mut rows = 0usize;
+    let mut batches = Vec::new();
+    while let Some(batch) = stream.try_next().await.map_err(Failure::from_error)? {
+        let batch = project(batch, projection)?;
+        rows += batch.num_rows();
+        if retain {
+            batches.push(batch);
         }
-        drop(stream);
-        if retain && batches.is_empty() {
-            batches.push(RecordBatch::new_empty(plan.schema()));
-        }
-        let elapsed_ms = executing.elapsed().as_secs_f64() * 1000.0;
-        Ok(Analysis {
-            description: format!("{}Plan creation: elapsed_ms={planning_ms:.3}\nExecution: elapsed_ms={elapsed_ms:.3}\nOutput: rows={rows}\n", format_plan(plan)),
-            batches,
-        })
+    }
+    drop(stream);
+    if retain && batches.is_empty() {
+        batches.push(RecordBatch::new_empty(plan.schema()));
+    }
+    let elapsed_ms = executing.elapsed().as_secs_f64() * 1000.0;
+    Ok(Analysis {
+        description: format!(
+            "{}Plan creation: elapsed_ms={planning_ms:.3}\nExecution: elapsed_ms={elapsed_ms:.3}\nOutput: rows={rows}\n",
+            format_plan(plan)
+        ),
+        batches,
     })
-    .catch_unwind()
-    .await
-    .unwrap_or_else(|_| Err(Failure::new("execution", "Native query analysis panicked")))
 }
 
 impl PreparedQuery {

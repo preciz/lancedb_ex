@@ -71,9 +71,8 @@ impl TextQuery {
             Self::Structured(query) => {
                 let mut column = column.map(str::to_owned);
                 if column.is_none() && query.needs_column() {
-                    // Resolve defaults ourselves: the SDK can lose match options
-                    // when expanding implicit columns and overlooks must_not leaves
-                    // in its missing-column check. Explicit leaves remain unchanged.
+                    // Enforce an unambiguous single FTS-indexed column when :text_column
+                    // is omitted rather than letting upstream fan out across multiple columns.
                     let mut columns: Vec<String> = table
                         .list_indices()
                         .await
@@ -161,7 +160,6 @@ impl StructuredQuery {
                 boosts,
                 operator,
             } => {
-                // Use the builders: upstream MultiMatch serde omits the operator.
                 let query = MultiMatchQuery::try_new(text.clone(), columns.clone())
                     .and_then(|q| q.try_with_boosts(boosts.clone()))
                     .map_err(Failure::from_error)?
