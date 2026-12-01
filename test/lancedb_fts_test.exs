@@ -93,7 +93,7 @@ defmodule LanceDB.FullTextTest do
       expected =
         Enum.reduce([vector, text], %{}, fn rows, scores ->
           rows
-          |> Enum.with_index(0)
+          |> Enum.with_index(1)
           |> Enum.reduce(scores, fn {row, rank}, acc ->
             Map.update(acc, row["id"], 1 / (k + rank), &(&1 + 1 / (k + rank)))
           end)

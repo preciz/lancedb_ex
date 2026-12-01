@@ -67,6 +67,7 @@ impl Failure {
                 InvalidTableName { .. }
                 | InvalidInput { .. }
                 | InvalidExpression { .. }
+                | FieldNotFound { .. }
                 | Schema { .. }
                 | Arrow { .. } => "invalid_data",
                 Timeout { .. } => "timeout",
@@ -112,6 +113,7 @@ impl Failure {
                 Timeout { .. } => "timeout",
                 NotSupported { .. } => "unsupported",
                 IO { .. } => "storage",
+                Shared { source } => return Self::from_lance(source),
                 _ => "execution",
             }
         };

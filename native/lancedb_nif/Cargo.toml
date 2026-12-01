@@ -12,16 +12,16 @@ crate-type = ["cdylib"]
 
 [dependencies]
 rustler = { version = "0.38.0", default-features = false, features = ["nif_version_2_15"] }
-lancedb = { version = "=0.41.0", features = ["aws", "metrics-otel"] }
-lance = { version = "=14.0.2", default-features = false }
-lance-datafusion = "=14.0.2"
-lance-index = "=14.0.2"
-lance-core = "=14.0.2"
-lance-arrow = "=14.0.2"
-arrow = { version = "58.0.0", default-features = false, features = ["ipc"] }
-arrow-array = "58.0.0"
-arrow-schema = "58.0.0"
-arrow-cast = "58.0.0"
+lancedb = { version = "=0.42.1", features = ["aws", "metrics-otel"] }
+lance = { version = "=15.0.0", default-features = false }
+lance-datafusion = "=15.0.0"
+lance-index = "=15.0.0"
+lance-core = "=15.0.0"
+lance-arrow = "=15.0.0"
+arrow = { version = "59.2.0", default-features = false, features = ["ipc"] }
+arrow-array = "59.2.0"
+arrow-schema = "59.2.0"
+arrow-cast = "59.2.0"
 tokio = { version = "1.43", features = ["rt-multi-thread", "sync", "macros", "time"] }
 futures = "0.3"
 serde = { version = "1.0", features = ["derive"] }

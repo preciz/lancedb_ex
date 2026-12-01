@@ -224,7 +224,7 @@ defmodule LanceDB.Query do
   Retrieves rows by internal ID. IDs are non-negative uint64 integers from
   `_rowid`, not application keys. Accepts `:columns` or `:select`, `:with_row_id`,
   and `:timeout_ms`; there is no default row limit. Missing IDs contribute no
-  rows, duplicates do not repeat rows, and output order is unspecified. Collect
+  rows; found rows preserve requested ID order and repeat duplicates. Collect
   and use IDs against the same table version.
   """
   @spec take_row_ids(LanceDB.Table.t(), [non_neg_integer()], keyword()) :: LanceDB.result([map()])

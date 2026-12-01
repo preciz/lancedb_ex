@@ -171,8 +171,9 @@ Use `regexp_match` directly as a filter for regular-expression acceleration.
 `regexp_like` can also use the index when the SDK simplifies it to an indexable
 predicate, such as a literal substring `LIKE`. Acceleration depends on the
 pattern: a `contains` needle shorter than three characters bypasses the index.
-Patterns without usable trigrams can require a scan, as can `ILIKE` and
-case-insensitive regular expressions. Queries still return exact matches,
+Patterns without usable trigrams can require a scan. `ILIKE` and
+case-insensitive `regexp_like` patterns that simplify to usable trigrams can
+use the index. Queries still return exact matches,
 including null handling and rows appended after indexing. Use `Query.explain/1`
 to inspect whether a particular filter uses the index.
 Unicode text is supported, but some patterns produce no usable trigrams.
@@ -236,7 +237,7 @@ They do not accept `:num_bits`. HNSW flat stores unquantized vectors.
 
 `:approx_mode` accepts `:fast`, `:normal`, `:accurate`, or nil. Omission
 or nil uses the SDK's normal mode. This option controls the tradeoff between
-speed and recall for RabitQ. In Lance 14, fast mode also enables ACORN
+speed and recall for RabitQ. In Lance 15, fast mode also enables ACORN
 traversal for prefiltered HNSW searches. Other index types ignore it.
 Refinement is a separate option.
 

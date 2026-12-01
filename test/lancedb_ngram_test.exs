@@ -102,10 +102,14 @@ defmodule LanceDB.NGramTest do
       assert {:ok, :created} = Index.create(table, :text, type: :ngram)
       for {filter, expected} <- filters, do: assert_ids(table, filter, expected)
 
+      for filter <- ["text ILIKE '%CAT%'", "regexp_like(text, 'CAT', 'i')"] do
+        assert {:ok, plan} = LanceDB.TestSupport.explain_plan(table, filter: filter)
+        assert plan =~ "ScalarIndexQuery", "#{type}: #{filter}\n#{plan}"
+        assert plan =~ "text_idx(NGram)", "#{type}: #{filter}\n#{plan}"
+      end
+
       for filter <- [
             "contains(text, 'éé')",
-            "text ILIKE '%CAT%'",
-            "regexp_like(text, 'CAT', 'i')",
             "regexp_like(text, 'c.t')"
           ] do
         assert {:ok, plan} = LanceDB.TestSupport.explain_plan(table, filter: filter)

@@ -1,4 +1,4 @@
-//! SDK 0.41 restricts VectorQuery builders to Float32 and batch planning
+//! SDK 0.42 restricts VectorQuery builders to Float32 and batch planning
 //! downcasts every floating query to Float32. Keep the native builder and
 //! shared scan for Float32, while substituting typed Float16/Float64/UInt8
 //! query vectors and planning Float16/Float64 batches independently.

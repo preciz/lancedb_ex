@@ -156,7 +156,7 @@ impl VectorInput {
             }
             return Ok((query, None));
         }
-        // SDK 0.41 rejects non-Float32 vectors in VectorQuery::add_query_vector.
+        // SDK 0.42 rejects non-Float32 vectors in VectorQuery::add_query_vector.
         // Build the request with finite f32 placeholders and substitute the exact
         // typed vectors when planning through compat::vector_query::Query.
         let placeholder = |len: usize| TypedVector(Arc::new(Float32Array::from(vec![0.0; len])));

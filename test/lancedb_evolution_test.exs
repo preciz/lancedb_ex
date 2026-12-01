@@ -113,6 +113,16 @@ defmodule LanceDB.EvolutionTest do
     assert {:ok, ^original} = LanceDB.Table.schema(table)
     assert {:ok, %{updated: 1}} = LanceDB.Table.update(table, %{text: "filled"}, filter: "id = 2")
 
+    # Lance 15 rejects tightening nullability while deleted rows still store physical NULLs.
+    assert {:error, %LanceDB.Error{kind: :invalid_data}} =
+             LanceDB.SchemaEvolution.alter_columns(table, text: [nullable: false])
+
+    assert {:ok, _} =
+             LanceDB.Maintenance.compact_files(table,
+               materialize_deletions: true,
+               materialize_deletions_threshold: 0.0
+             )
+
     assert {:ok, %{version: _}} =
              LanceDB.SchemaEvolution.alter_columns(table, text: [nullable: false])
 

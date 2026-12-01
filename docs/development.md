@@ -7,7 +7,7 @@ Run all commands from the package directory.
 ## Development
 
 Use rustup so `rust-toolchain.toml` selects Rust 1.100.1, rustfmt and Clippy.
-Development source pins LanceDB 0.41.0 and Lance 14.0.2; Arrow remains on 58.
+Development source pins LanceDB 0.42.1 and Lance 15.0.0 (Arrow 59).
 Run these checks from the package directory. Set the source-build flag
 before you get dependencies:
 

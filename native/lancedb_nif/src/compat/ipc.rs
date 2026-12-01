@@ -1,4 +1,4 @@
-//! Arrow 58 schema conversion can unwind on malformed IPC metadata.
+//! Arrow 59 schema conversion can unwind on malformed IPC metadata.
 //! Contain parsing, including reader iteration, before publishing batch resources.
 use crate::error::Failure;
 use arrow::ipc::reader::StreamReader;

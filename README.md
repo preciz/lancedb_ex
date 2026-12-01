@@ -7,7 +7,7 @@ Use local files or S3-compatible object storage. A database server is not
 necessary. Supply your own vector embeddings.
 
 The Elixir package version is `0.7.0`. It pins the Rust software development kit
-(SDK) to `0.41.0` (Lance `14.0.2`). Each native build has a separate immutable
+(SDK) to `0.42.1` (Lance `15.0.0`). Each native build has a separate immutable
 ID; see the [selected native build](docs/installation.md#current-native-build)
 for the exact revision and verification status.
 

@@ -38,8 +38,8 @@ async fn execute(
     if version.is_some() && tag.is_some() {
         return Err("Cannot specify both source_version and source_tag".into());
     }
-    // LanceDB 0.41.0's clone builder drops storage options when reopening the
-    // committed clone, and Lance 14's Dataset::shallow_clone forces the
+    // LanceDB 0.42.1's clone builder drops storage options when reopening the
+    // committed clone, and Lance 15's Dataset::shallow_clone forces the
     // source dataset's ObjectStore onto the destination commit. Commit with
     // source_store so CommitBuilder resolves the destination store from
     // target_uri, then reopen through the connection's ordinary open builder

@@ -18,7 +18,7 @@ pub(crate) type BatchStream = Pin<Box<dyn Stream<Item = Result<RecordBatch, Fail
 
 pub(crate) enum PreparedQuery {
     Plain(Query, OutputProjection),
-    Vector(crate::compat::vector_query::Query, OutputProjection),
+    Vector(Box<crate::compat::vector_query::Query>, OutputProjection),
     Take(TakeQuery, OutputProjection),
     Hybrid(Box<HybridPlan>),
 }
@@ -45,7 +45,7 @@ impl PreparedQuery {
     pub(crate) async fn execute(self, batch_size: u32) -> Result<BatchStream, Failure> {
         match self {
             Self::Plain(query, projection) => execute_query(query, projection, batch_size).await,
-            Self::Vector(query, projection) => execute_query(query, projection, batch_size).await,
+            Self::Vector(query, projection) => execute_query(*query, projection, batch_size).await,
             Self::Take(query, projection) => execute_query(query, projection, batch_size).await,
             Self::Hybrid(plan) => {
                 let (candidates, result, _) = plan.candidates(false).await?;

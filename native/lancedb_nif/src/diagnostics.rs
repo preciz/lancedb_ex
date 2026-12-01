@@ -61,7 +61,7 @@ impl PreparedQuery {
         match self {
             Self::Plain(query, projection) => Ok(run(query, &projection, false).await?.description),
             Self::Vector(query, projection) => {
-                Ok(run(query, &projection, false).await?.description)
+                Ok(run(*query, &projection, false).await?.description)
             }
             Self::Take(query, projection) => Ok(run(query, &projection, false).await?.description),
             Self::Hybrid(plan) => {
@@ -80,7 +80,7 @@ impl PreparedQuery {
     pub(crate) async fn output_schema(self) -> Result<SchemaRef, Failure> {
         let schema = match self {
             Self::Plain(query, projection) => output_schema(query, projection).await,
-            Self::Vector(query, projection) => output_schema(query, projection).await,
+            Self::Vector(query, projection) => output_schema(*query, projection).await,
             Self::Take(query, projection) => output_schema(query, projection).await,
             Self::Hybrid(plan) => plan.output_schema().await,
         }?;

@@ -29,13 +29,14 @@ defmodule LanceDB.TakeTest do
     assert length(all) == 125
     assert Enum.all?(all, &is_binary(&1["at"]))
     wanted = Enum.take(ids, 3)
+    expected_ids = rows |> Enum.take(3) |> Enum.map(& &1["id"])
 
     assert {:ok, selected} =
              LanceDB.Query.take_row_ids(table, wanted ++ wanted ++ [18_446_744_073_709_551_615],
                columns: [:id]
              )
 
-    assert length(selected) == 3
+    assert Enum.map(selected, & &1["id"]) == expected_ids ++ expected_ids
     assert Enum.all?(selected, &(Map.keys(&1) == ["id"]))
     assert {:ok, []} = LanceDB.Query.take_row_ids(table, [])
     assert {:ok, []} = LanceDB.Query.take_offsets(table, [])

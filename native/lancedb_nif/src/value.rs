@@ -62,7 +62,7 @@ pub(crate) fn sql_literal_from_array(
     ) {
         return Err(Failure::new(
             "unsupported",
-            "Arrow 58 cannot cast negative-scale decimal SQL literals; use upsert or merge with complete rows",
+            "Arrow 59 cannot cast negative-scale decimal SQL literals; use upsert or merge with complete rows",
         ));
     }
     let expression: String = match data_type {

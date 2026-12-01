@@ -129,6 +129,16 @@ defmodule LanceDB.PrimaryKeyTest do
 
     assert {:error, %Error{}} = SchemaEvolution.alter_columns(table, key: [nullable: false])
     assert {:ok, _} = Table.delete(table, "key IS NULL")
+
+    assert {:error, %Error{kind: :invalid_data}} =
+             SchemaEvolution.alter_columns(table, key: [nullable: false])
+
+    assert {:ok, _} =
+             LanceDB.Maintenance.compact_files(table,
+               materialize_deletions: true,
+               materialize_deletions_threshold: 0.0
+             )
+
     assert {:ok, _} = SchemaEvolution.alter_columns(table, key: [nullable: false])
     assert {:ok, _} = Table.set_unenforced_primary_key(table, :key)
     assert {:error, %Error{}} = SchemaEvolution.alter_columns(table, key: [nullable: true])

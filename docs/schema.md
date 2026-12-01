@@ -215,7 +215,7 @@ batches, IPC, streaming reads, appends, and merges:
 Decimal strings use plain notation without exponents. The package rejects
 floats, overflow, and nonzero digits beyond the specified scale. Scale
 ranges from -128 through precision. Negative scales represent multiples of
-powers of ten. Arrow 58 does not support SQL literal updates of
+powers of ten. Arrow 59 does not support SQL literal updates of
 negative-scale decimals. Use `Table.upsert/3` or `Table.merge/3` with
 complete rows.
 
@@ -244,7 +244,7 @@ default. Custom key and value `Field` definitions keep child names,
 nullability, and metadata. `{:map, entries_field}` also keeps these
 properties.
 
-Lance 14 does not support sorted Arrow maps. SQL literal updates cannot
+Lance 15 does not support sorted Arrow maps. SQL literal updates cannot
 replace complete maps. Use upsert or merge to replace a map.
 
 ```elixir
@@ -493,7 +493,9 @@ Rename columns, change nullability, or convert types:
 ```
 
 Each alteration must specify `:rename`, `:nullable`, or `:type`. Making a
-column non-nullable fails if existing rows contain nulls. Rename targets
+column non-nullable fails if existing rows—or uncompacted soft-deleted rows in
+data fragments—contain nulls (compact with `materialize_deletions: true` and
+`materialize_deletions_threshold: 0.0` first after deleting null rows). Rename targets
 cannot reuse existing names, including in swaps. If necessary, use an
 intermediate name in separate calls. Indexes continue to reference renamed
 fields. Their index names stay unchanged.

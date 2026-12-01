@@ -116,7 +116,7 @@ defmodule LanceDB.RankingTest do
     assert {:ok, rows} =
              LanceDB.Query.full_text_search(table, "elixir", limit: 2, order_by: [desc: :id])
 
-    assert Enum.map(rows, & &1["id"]) == [2, 1]
+    assert Enum.map(rows, & &1["id"]) == [3, 2]
 
     {:ok, multi} =
       LanceDB.Connection.create_table(

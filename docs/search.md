@@ -68,7 +68,7 @@ channel can still return results.
 
 By default, the SDK combines ranked candidates with **reciprocal rank fusion
 (RRF)**. `:rrf_k` defaults to 60. It must be a positive number that float32
-can represent. The SDK uses ranks that start at zero. Each channel supplies
+can represent. The SDK uses 1-based ranks (starting at 1). Each channel supplies
 `1 / (rrf_k + rank)` for a candidate. Fusion adds these values.
 
 Each channel fetches up to `limit + offset` candidates. After fusion, the
@@ -154,11 +154,12 @@ columns or query ranking metadata. This also applies when `columns` does not
 include the sort column or a computed `select` alias uses its name. Use a
 unique final key to resolve ties consistently.
 
-Searches fetch up to `limit + offset` candidates before ordering and
+Vector searches fetch up to `limit + offset` candidates before ordering and
 pagination. Ordering cannot find rows outside that candidate set. Batch
-searches apply this rule separately to each query vector. Hybrid channels
-first keep their own relevance order, RRF fusion combines them, and then
-`order_by` sorts the combined results.
+searches apply this rule separately to each query vector. Full-text searches
+with `order_by` sort all matching documents before applying offset and limit.
+Hybrid channels first keep their own relevance order, RRF fusion combines them,
+and then `order_by` sorts the combined results.
 
 Finally, the query applies offset and limit. A different candidate count can
 change rankings and page contents.
@@ -240,7 +241,7 @@ Fuzzy matching uses simple query tokenization in this SDK. This can differ
 from the index's configured normalization. `:prefix_length` limits leading
 Unicode code points. The package does not expose automatic fuzziness.
 
-LanceDB 0.41.0 still treats that setting as exact matching at its public query
+LanceDB 0.42.1 still treats that setting as exact matching at its public query
 planning boundary. Set edit distances and
 expansion limits explicitly.
 

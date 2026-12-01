@@ -116,7 +116,7 @@ async fn prepare_text(
     {
         return Err(Failure::new(
             "unsupported",
-            "Ordering by _doc_index is not supported by LanceDB 0.41.0; order by stored columns or scores",
+            "Ordering by _doc_index is not supported by LanceDB 0.42.1; order by stored columns or scores",
         ));
     }
     let fts = text
@@ -243,7 +243,12 @@ async fn prepare_vector(
     } else {
         query = crate::ranking::apply(query, &options.order_by);
         Ok(PreparedQuery::Vector(
-            crate::compat::vector_query::Query::new(table, query, typed_vectors, batch.is_some()),
+            Box::new(crate::compat::vector_query::Query::new(
+                table,
+                query,
+                typed_vectors,
+                batch.is_some(),
+            )),
             projection.output,
         ))
     }

@@ -168,7 +168,7 @@ defmodule LanceDB.StructuredFTSTest do
              LanceDB.Query.hybrid_search(table, [1, 0], phrase, filter: "id = 3")
 
     assert [%{"id" => 3, "_relevance_score" => score}] = vector_only
-    assert_in_delta score, 1 / 60, 1.0e-7
+    assert_in_delta score, 1 / 61, 1.0e-7
 
     assert {:ok, text_only} =
              LanceDB.Query.hybrid_search(table, [1, 0], phrase,

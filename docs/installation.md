@@ -52,8 +52,8 @@ A URL override is not necessary. Database operations need no supervision tree
 entry.
 The Hex package and OTP application use the name `lancedb_ex`.
 [native-build.exs](https://github.com/preciz/lancedb_ex/blob/main/native-build.exs) records the native build ID, exact source revision, and
-default artifact URL. The Elixir package version on `main` is `0.6.0`
-(unreleased), pinning SDK `0.41.0` (Lance `14.0.2`). These versions do not identify the
+default artifact URL. The Elixir package version on `main` is `0.7.0`
+(unreleased changes), pinning SDK `0.42.1` (Lance `15.0.0`). These versions do not identify the
 wrapper binary. Each native build has the SemVer version
 `0.0.0+<full-source-revision>`.
 

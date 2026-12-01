@@ -303,11 +303,12 @@ Both take functions accept `:columns` or `:select`, `:with_row_id`,
 `:timeout_ms`, and `:disable_scoring_autoprojection` (as a no-op). Input must
 be a list of non-negative uint64 integers. These
 functions have **no default row limit**. Empty input returns no rows.
-Duplicate row IDs do not repeat rows; duplicate offsets retain their occurrence
-counts. Missing or deleted identifiers return no rows.
+Duplicate row IDs and duplicate offsets repeat rows in the result. Missing or
+deleted identifiers return no rows.
 
-These functions do not guarantee result order. Use `_rowid` to match fetched
-records with ranked search results when necessary.
+`take_row_ids` preserves the requested ID order for found rows; `take_offsets`
+does not guarantee result order. Use `_rowid` to match fetched records with
+ranked search results when necessary.
 
 Row IDs identify stored rows. They are not application primary keys.
 Compaction and updates can change row IDs. Deletions can also change

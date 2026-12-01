@@ -31,7 +31,7 @@ defmodule LanceDB.AnalyzerTest do
     assert {:ok, [%{"_relevance_score" => score}]} =
              LanceDB.Query.hybrid_search(table, [1, 0], "MiXeD café")
 
-    assert_in_delta score, 2 / 60, 1.0e-6
+    assert_in_delta score, 2 / 61, 1.0e-6
     {:ok, other} = LanceDB.connect(path)
     {:ok, reopened} = LanceDB.Connection.open_table(other, "raw")
     assert {:ok, [%{"id" => 1}]} = LanceDB.Query.full_text_search(reopened, "MiXeD café")

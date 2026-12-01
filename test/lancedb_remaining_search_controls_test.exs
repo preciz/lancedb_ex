@@ -32,7 +32,7 @@ defmodule LanceDB.RemainingSearchControlsTest do
                prefilter: false
              )
 
-    assert_in_delta score, 1 / 60, 1.0e-7
+    assert_in_delta score, 1 / 61, 1.0e-7
   end
 
   test("distance ranges use inclusive lower and exclusive upper float32 bounds", %{table: table}) do

@@ -14,7 +14,7 @@ Rustler and RustlerPrecompiled are dependencies for compilation. An application
 release does not start them.
 The first source build can take a long time and use much disk space.
 
-Use the committed Cargo lockfile and the SDK version `=0.41.0`.
+Use the committed Cargo lockfile and the SDK version `=0.42.1`.
 
 Source CI and the native build workflow run `cargo audit` against the committed
 lockfile and the current RustSec advisory database before compiling. Install
