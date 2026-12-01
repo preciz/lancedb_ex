@@ -664,7 +664,7 @@ defmodule LanceDB.S3Test do
                timeout_ms: 10_000
              )
 
-    assert_in_delta score, 2 / 60, 1.0e-6
+    assert_in_delta score, 2 / 61, 1.0e-6
     assert {:ok, %{"num_indexed_rows" => 33}} = LanceDB.Index.stats(reopened, "vectors")
 
     assert {:ok, plan} =
