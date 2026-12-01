@@ -65,8 +65,10 @@ use Lance path syntax, including backticks for literal dots.
 
 Fields are nullable by default. For an existing table, first use
 `SchemaEvolution.alter_columns(table, document_id: [nullable: false])`.
-That operation checks existing rows for nulls and fails if any remain.
-The setter does not change nullability automatically.
+That operation checks existing rows—including uncompacted soft-deleted rows in
+data fragments—for nulls and fails if any remain (after deleting null rows,
+compact with `materialize_deletions: true, materialize_deletions_threshold: 0.0`
+first). The setter does not change nullability automatically.
 
 LanceDB does **not** check uniqueness when setting the key or writing rows.
 Existing and future duplicate values are allowed. Maintain unique keys in your
@@ -92,16 +94,21 @@ Inspect kept versions and read an older snapshot:
 {:ok, historical_rows} = LanceDB.Query.query(snapshot)
 {:ok, historical_schema} = LanceDB.Table.schema(snapshot)
 
-# Resume normal reads and writes at the latest version:
+# Open a new live handle at the latest version:
 {:ok, refreshed} = LanceDB.History.latest(table)
+
+# Or refresh an existing live handle in place without reopening its session caches:
+{:ok, latest_version} = LanceDB.History.refresh(table)
 ```
 
 Checkout returns an independent read-only handle. You can safely share the
 original handle between processes. Selecting a snapshot does not change
 another caller's view. Branch checkout and numeric or tag checkout follow
 the same ownership rule. `History.latest/1` returns a new live handle on the
-same branch, while `History.refresh/1` refreshes an existing live handle in
-place (bypassing `:read_consistency_interval_ms`) and returns its new version.
+same branch, whereas `History.refresh/1` mutates an existing live handle in
+place (bypassing `:read_consistency_interval_ms`), returns `{:ok, new_version}`,
+updates what all callers sharing that handle observe, and rejects pinned
+snapshot handles without mutating them (use `History.latest/1` from a snapshot).
 
 Restore selects an explicit version on a live target:
 
@@ -248,7 +255,7 @@ the selected branch. The default branch is main.
 
 Opening a snapshot does not change other handles.
 
-Storage options override the connection's options for the opened table.
+Storage options are merged over the connection's options for the opened table (unspecified keys inherit from the connection).
 Either cache limit creates a dedicated native session for that handle.
 Budgets must be integer byte counts from 0 through 9,223,372,036,854,775,807;
 omit an option to use its default rather than passing `nil`.

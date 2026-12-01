@@ -404,8 +404,7 @@ For SQL substring, `LIKE`, or regular-expression filters, see the separate
 The package does not include tokenizers that use external language models.
 
 For case-sensitive exact token matching, use `:raw`. Disable lowercase
-conversion, stemming, stop-word removal, and ASCII folding. For n-gram
-matching, consider disabling stemming and stop-word removal. Invalid option
+conversion, stemming, stop-word removal, and ASCII folding. Invalid option
 structures raise `ArgumentError`. An unsupported language returns an SDK
 error.
 

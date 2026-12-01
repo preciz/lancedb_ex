@@ -14,6 +14,7 @@ before you get dependencies:
 ```sh
 export LANCEDB_BUILD=true
 mix deps.get
+mix hex.audit
 mix format --check-formatted
 mix credo --strict
 mix compile --warnings-as-errors
@@ -33,6 +34,7 @@ Each test directory has a specific purpose:
 | `test/properties/` | Generated datasets and operation sequences checked against independent Elixir models using the real NIF. |
 | `test/lancedb_*_test.exs` | Focused integration examples and feature-specific properties. |
 | `test/support/` | Shared database lifecycle, bounded generators and query adapters. |
+| `test/fixtures/` | Standalone scheduler and release-tool fixture scripts (ignored by `mix test`). |
 | `test/lancedb_s3_test.exs` | Optional object-storage integration, tagged `:s3`. |
 
 Without `LANCEDB_BUILD=true`, tests use the published NIF. Set
@@ -159,6 +161,7 @@ existing test endpoint and bucket, set these environment variables:
 
 - `LANCEDB_TEST_S3_ENDPOINT`
 - `LANCEDB_TEST_S3_URI` (an S3 bucket or prefix)
+- `LANCEDB_TEST_S3_SECONDARY_URI` (optional second bucket or prefix for cross-bucket shallow-clone tests)
 - `LANCEDB_TEST_S3_ACCESS_KEY`
 - `LANCEDB_TEST_S3_SECRET_KEY`
 

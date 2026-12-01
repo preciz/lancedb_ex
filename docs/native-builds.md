@@ -159,8 +159,8 @@ elixir scripts/checksums.exs /tmp/lancedb-local-artifacts /tmp/lancedb-local-che
 On macOS, pass `target/release/liblancedb_nif.dylib` and the matching
 `aarch64-apple-darwin` target. A local archive does
 not substitute for the three-target workflow or its trusted combined
-manifest. The local packager refuses to replace an existing archive or
-checksum file. Build distributed binaries on their intended minimum OS version.
+manifest. `scripts/package_nif.exs` refuses to replace an existing archive or
+`.sha256` sidecar file (`scripts/checksums.exs` rewrites its output manifest). Build distributed binaries on their intended minimum OS version.
 
 ## Preparing a package release
 
@@ -202,6 +202,7 @@ Check the package and its documentation before publication:
 ```sh
 export LANCEDB_BUILD=true
 mix deps.get
+mix hex.audit
 mix format --check-formatted
 mix credo --strict
 mix compile --warnings-as-errors
@@ -209,6 +210,7 @@ mix test --cover --warnings-as-errors
 cargo fmt --all --check
 cargo clippy --locked --release --all-targets -p lancedb_nif -- -D warnings
 cargo test --locked --release -p lancedb_nif
+cargo audit --file Cargo.lock --deny yanked
 scripts/test_s3.sh
 mix docs --warnings-as-errors
 env -u LANCEDB_BUILD mix hex.build --unpack --output /tmp/lancedb-hex-package
@@ -227,8 +229,8 @@ After all checks pass, tag and push the package source, then run the release
 script from that checkout:
 
 ```sh
-git tag -a v0.6.0 -m "Release v0.6.0"
-git push origin main v0.6.0
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git push origin main vX.Y.Z
 elixir scripts/release.exs
 ```
 

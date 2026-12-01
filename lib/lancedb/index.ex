@@ -100,7 +100,7 @@ defmodule LanceDB.Index do
   `:m` (graph neighbors, SDK default 20) and `:ef_construction` (build
   candidates, SDK default 300). All HNSW types use IVF partitions.
   PQ types accept `:num_bits` of 4 or 8 (default 8); 4-bit PQ needs an even
-  number of subvectors. `:ivf_rq` accepts 1 through 9 bits (default 1), and its
+  number of subvectors. `:ivf_rq` accepts 1 through 9 bits (SDK default 5), and its
   vector dimension must be divisible by 8. SQ is fixed at 8 bits.
   `:fts` accepts an `:analyzer`
   keyword list (tokenizer, language, normalization, positions, token length, and

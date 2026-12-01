@@ -216,8 +216,8 @@ this option, the SDK selects the subdivision.
 Four-bit PQ needs at least 16 training vectors. Eight-bit PQ normally needs
 at least 256. Larger tables can use more training data.
 
-RabitQ (`:ivf_rq`) accepts `:num_bits` from **1 through 9**. The default is
-1. Its vector dimension must be divisible by 8. SQ types always use 8 bits.
+RabitQ (`:ivf_rq`) accepts `:num_bits` from **1 through 9**. The SDK default is
+5. Its vector dimension must be divisible by 8. SQ types always use 8 bits.
 They do not accept `:num_bits`. HNSW flat stores unquantized vectors.
 
 ```elixir
@@ -302,8 +302,8 @@ build work and can improve recall. Omit construction options to use SDK
 defaults.
 
 At query time, `ef` controls HNSW candidates. Larger values can improve
-recall and increase latency. The SDK default is approximately 1.5 times the
-result limit. Set `ef_construction` at least as large as the `ef` you plan
+recall and increase latency. The SDK default is `max(1.5 * k, 256)` (where `k`
+is the requested candidate count including `offset` and `refine_factor`). Set `ef_construction` at least as large as the `ef` you plan
 to use. `nprobes` separately controls how many IVF partitions the query
 searches. `ef` also applies to the vector channel of `hybrid_search/4`.
 

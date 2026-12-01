@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+*Pending a new precompiled native build before release.*
+
+### Added
+
+- Add `LanceDB.History.refresh/1` to refresh a live table handle in place to
+  the latest version on its branch (bypassing `:read_consistency_interval_ms`)
+  while preserving session caches and rejecting pinned snapshot handles.
+
+### Changed
+
+- Upgrade embedded LanceDB SDK to `0.42.1`, Lance to `15.0.0`, Arrow to `59`
+  (`59.3.3`), and DataFusion to `55.3.0`:
+  - Hybrid RRF now uses 1-based ranks (`1 / (rrf_k + rank)` starting at rank 1).
+  - `Query.take_row_ids/3` now preserves requested row-ID order and repeats
+    duplicate IDs for found rows.
+  - Full-text searches with `order_by` now sort all matching documents before
+    applying offset and limit.
+  - NGram scalar indexes now accelerate `ILIKE` and simplified case-insensitive
+    `regexp_like` filters with usable trigrams.
+  - Tightening nullability via `SchemaEvolution.alter_columns/2` (`nullable: false`)
+    rejects uncompacted soft-deleted rows that still store physical nulls until
+    compacted with `materialize_deletions: true, materialize_deletions_threshold: 0.0`.
+  - RabitQ (`:ivf_rq`) default `:num_bits` is now `5`, and HNSW search-time `ef`
+    defaults to `max(1.5 * k, 256)`.
+- Decode `Table.update/3` literal values directly via `term_codec`, adding
+  support for `{:binary, bytes}` packed vectors in literal updates.
+- Remove obsolete Lance 14 workarounds (`compat/fts.rs` JSON unwind wrapper and
+  redundant `diagnostics.rs` panic boundary) and delegate shallow-clone commits
+  to Lance 15's `Dataset::shallow_clone`.
+
 ## 0.7.0
 
 ### Removed (Breaking)
@@ -111,7 +143,7 @@
 
 ## 0.5.1
 
-- Update the native dependency lock to Rustls 0.23.46 and Quinn 0.11.19,
+- Update the native dependency lock to Rustls 0.23.46 and `quinn-proto` 0.11.19,
   incorporating their published security fixes without changing LanceDB 0.40.0
   or Lance 13.0.0. Replace yanked ChaCha20 0.10.1 with 0.10.2. Rebuild all
   supported native targets with these dependencies.

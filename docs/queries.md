@@ -321,7 +321,9 @@ or text selectors, filtering, pagination, or ordering options.
 
 ## Query timeouts and explain plans
 
-`query/2`, `search/3`, `full_text_search/3`, and `hybrid_search/4` accept
+`query/2`, `search/3`, `batch_search/3`, `multivector_search/3`,
+`full_text_search/3`, `hybrid_search/4`, `take_row_ids/3`, `take_offsets/3`,
+and reusable queries via `Query.timeout/2` or `Query.options/2` accept
 `:timeout_ms`:
 
 ```elixir
@@ -423,8 +425,8 @@ IO.puts(analysis)
 ```
 
 Analysis uses the same query value as `Query.explain/2`. It has no
-verbosity option. It supports scans, vector searches, FTS, hybrid searches,
-and retrieval by row ID or offset. Defaults match the related immediate
+verbosity option. It supports scans, single/batch/multivector searches, FTS,
+hybrid searches, and retrieval by row ID or offset. Defaults match the related immediate
 query API. This includes row limits. Each channel executes once.
 
 Hybrid analysis also runs RRF fusion and reports its final row
@@ -585,11 +587,13 @@ initial probes find too few matches:
   )
 ```
 
-If you do not set a bound, its SDK default is 20. Set `maximum_nprobes: nil`
-to search all partitions when necessary. The minimum and any numeric maximum
-must be positive uint32 integers. The maximum must be at least the minimum.
-Do not combine these bounds with `:nprobes`. The `:nprobes` option sets
-both bounds to the same value.
+When neither bound (nor `:nprobes`) is set, the SDK uses its automatic adaptive
+probing defaults. When you pass only one of `:minimum_nprobes` or
+`:maximum_nprobes`, this package defaults the omitted sibling bound to `20`.
+Set `maximum_nprobes: nil` to search all partitions when necessary. The minimum
+and any numeric maximum must be positive uint32 integers. The maximum must be
+at least the minimum. Do not combine these bounds with `:nprobes`. The
+`:nprobes` option sets both bounds to the same value.
 
 Probing controls apply to IVF indexes. They do not affect exhaustive
 searches. Additional probes can help find matches but do not guarantee exact

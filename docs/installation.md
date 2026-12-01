@@ -36,7 +36,7 @@ Add the package to `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:lancedb_ex, "~> 0.5.1"}
+    {:lancedb_ex, "~> 0.7.0"}
   ]
 end
 ```

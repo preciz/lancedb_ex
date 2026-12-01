@@ -31,9 +31,10 @@ Public builders reject unknown options. Native code checks record values
 against the schema. Native query request decoding can ignore unknown fields.
 Keep public option checks in the builders.
 
-Both row/columnar input, literal `Table.update/3` values, and row/columnar output convert directly between BEAM
+Row/columnar input, literal `Table.update/3` values, and row/columnar output convert directly between BEAM
 terms and Arrow `RecordBatch`es/arrays in `term_codec` without JSON text or
-hex-encoding round-trips. Direct row, column, and literal decoding validates schema types,
+hex-encoding round-trips (binary `Table.update/3` literals are then formatted as
+SQL `decode(..., 'hex')` expressions for LanceDB's update planner). Direct row, column, and literal decoding validates schema types,
 ranges, UTF-8, temporal bounds, unique map keys, and 64-level nesting depth in
 one pass, skipping redundant re-validation before sending to the ingestion
 worker. Small schema and query control requests use JSON.
@@ -110,8 +111,8 @@ except for Elixir builders.
 
 | Adapter | SDK limitation and tests | Condition for removal |
 | --- | --- | --- |
-| `compat/storage.rs` | Custom vector item properties are lost. Escaped names can change field identity in SQL literal casts. Native schema and value tests, plus schema, evolution, and contract tests cover these cases. | The SDK keeps field properties and converts the selected types safely. |
-| `compat/table.rs` | Tag metadata changes can bypass snapshot write protection, and `History.refresh/1` uses the helper to align live handles. History, tag, and branch tests cover this guard. | Every SDK write operation rejects historical handles. |
+| `compat/storage.rs` | Custom vector item properties are lost, escaped names can change field identity in SQL literal casts, and writes to legacy `0.1` tables must be rejected up front. Native schema and value tests, plus schema, evolution, and contract tests cover these cases. | The SDK keeps field properties, converts the selected types safely, and drops legacy `0.1` write support. |
+| `compat/table.rs` | Tag metadata changes can bypass snapshot write protection, and `History.refresh/1` uses `ensure_mutable` to keep pinned snapshots immutable before calling `checkout_latest()`. History, tag, and branch tests cover this guard. | Every SDK write operation rejects historical handles (keep the snapshot guard for `History.refresh/1`). |
 | `compat/update.rs` | Direct updates of blob columns or collections containing blobs are unsupported. Scalar updates preserve blob payloads. Storage contract tests check rejection before execution and unchanged data and version. | SDK updates accept logical blob write values. |
 | `analyzer.rs` | SDK token inspection (`lancedb::tokenize`) discards deferred tokenizer errors; resolve saved configuration and use Lance's fallible collector instead. Advanced FTS and tokenizer tests check invalid input, persisted analyzers, and selector errors. | The SDK's public `tokenize` helper returns deferred tokenizer errors. |
 | `compat/ipc.rs` | Arrow IPC schema conversion can panic on malformed metadata. IPC safety tests check missing schema fields, invalid integer widths, and panics during iteration after a valid batch. Import returns an invalid-data error for the entire stream. | Arrow returns typed errors for malformed IPC metadata without a panic. |
@@ -122,7 +123,7 @@ except for Elixir builders.
 | `value.rs` | Nested literals need array functions and explicit child casts. Struct literals cannot target required children. Nested update tests check exact values and unsupported errors. | Native literal updates keep types, names, nullability, and timestamps directly. |
 | `cloning.rs` | The SDK's clone builder drops storage overrides when reopening the committed clone. Delegate shallow cloning to Lance's `Dataset::shallow_clone`, then reopen through the connection's open builder. Native, branch, and S3 clone tests cover cross-bucket target stores and saved connection options. | SDK cloning keeps the connection's storage options when opening the clone. |
 | `creation.rs` and `table_open.rs` | Local SDK connections discard inherited storage options for remote locations. S3 tests cover creation formats, empty tables, and overrides. | Local connections keep inherited options for all location overrides. |
-| `query/vector_input.rs` and `compat/vector_query.rs` | SDK 0.42's `VectorQuery::add_query_vector` rejects non-Float32 vectors and batch planning panics for typed float16/float64 input. Substitute the exact typed query arrays at plan time and plan non-float32 batches as independent typed searches; keep shared scans for float32. Vector tests cover float16/float64 precision, uint8 Hamming, offsets, streams, hybrid, and diagnostics. | SDK vector and batch planning preserve every stored vector element type without coercion or a panic. |
+| `query/vector_input.rs` and `compat/vector_query.rs` | SDK 0.42's `VectorQuery::add_query_vector` rejects non-Float32 vectors and batch planning panics for typed float16/float64 input. Substitute the exact typed query arrays at plan time and plan float16/float64 batches as independent typed searches; keep shared scans for float32 and uint8. Vector tests cover float16/float64 precision, uint8 Hamming, offsets, streams, hybrid, and diagnostics. | SDK vector and batch planning preserve every stored vector element type without coercion or a panic. |
 | `ingestion/worker.rs` and bulk readers | Cancellation needs an input error and a wait for execution. Repeated input requests after EOF must still return EOF. Backfills must await source EOF. Native worker and ingestion tests cover these cases. | The SDK guarantees cancellation without separate commits and equivalent source termination. |
 
 FTS boost subtraction, phrase positions, and explicit fuzzy distance follow

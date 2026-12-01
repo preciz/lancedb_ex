@@ -68,9 +68,11 @@ on demand. Both use the same query options. Scans have a default limit of
 100 rows. Searches have a default limit of 10 rows. Use
 `Query.limit(query, nil)` to remove a scan limit.
 
-A repeated query against a live handle can read new data. Use
-`LanceDB.History.snapshot/2` to select a fixed version without changing the
-source handle.
+A repeated query against a live handle can read new data according to the
+connection's `:read_consistency_interval_ms`. Use `LanceDB.History.refresh/1`
+to refresh a live handle in place, `LanceDB.History.latest/1` to open a fresh
+live handle on the same branch, or `LanceDB.History.snapshot/2` to select a
+fixed read-only version without changing the source handle.
 
 Operation failures return `{:error, %LanceDB.Error{kind: kind}}`. A stream
 failure raises `LanceDB.Error` when the caller reads the stream. Match error

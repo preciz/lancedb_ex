@@ -121,8 +121,9 @@ Each range must fit within the blob. `Blob.read/1` reads from the cursor to
 EOF.
 
 `read/2` reads up to the specified length. Both functions return an empty
-binary at EOF. `read_ranges/2` keeps request order. Use `Blob.size/1`,
-`tell/1`, `info/1`, and `closed?/1` to inspect the handle.
+binary at EOF. `read_ranges/2` keeps request order. `Blob.size/1` and
+`Blob.closed?/1` return bare values directly; `Blob.tell/1` and `Blob.info/1`
+return `{:ok, value}` or `{:error, %LanceDB.Error{}}`.
 
 Handles shared across processes share a synchronized cursor and close state.
 Separate fetches have independent cursors. `Blob.stream/2` is repeatable and
@@ -146,7 +147,8 @@ You cannot add blob types through a type cast.
 and `Table.add/3` accept `external_blob_mode: :reference` or `:ingest`.
 Reference mode is the default and keeps the URI. Ingest mode copies bytes
 into Lance storage. For reference URIs outside registered external bases,
-set `allow_external_blob_outside_bases: true`. Referenced objects must stay
+set `allow_external_blob_outside_bases: true` (combining this with
+`external_blob_mode: :ingest` raises `ArgumentError`). Referenced objects must stay
 available.
 
 You can remove ingested objects after the write succeeds. These options
@@ -232,8 +234,8 @@ floating-point numbers. Dictionary encoding is a physical storage detail.
 Callers write and read decoded values. The package manages dictionary
 indices. Dictionaries and maps can be nested in lists and structs.
 
-For maps, including nested maps, use `data_storage_version: "2.2"` or a
-later format. Map keys must be non-null and unique after Arrow conversion.
+Maps, including nested maps, require `data_storage_version: "2.2"` or later
+(the default format in Lance 15). Map keys must be non-null and unique after Arrow conversion.
 For example, different input numbers can become the same float32 key after
 rounding. The operation rejects these duplicate keys before it writes the
 batch.
@@ -538,8 +540,10 @@ string, binary, and list families. It rejects conversions between families,
 such as integer to float. Conversions rewrite column data. Drop attached
 indexes before casting. Recreate them after the conversion.
 
-Invalid casts and integer overflow fail without committing a new version.
-Floating-point narrowing and temporal conversions can lose precision. Select
+Invalid casts, integer overflow, and floating-point narrowing casts that
+overflow finite values to non-finite floats (`Infinity`/`NaN`) fail with
+`kind: :invalid_data` without committing a new version. Floating-point narrowing
+within finite range and temporal conversions can lose precision. Select
 the destination type carefully.
 
 Nested struct fields support type conversions, renames, drops, and nullability

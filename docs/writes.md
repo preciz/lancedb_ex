@@ -109,9 +109,9 @@ v2 = <<0.0::float-32-native, 1.0::float-32-native, 0.0::float-32-native>>
 `{:binary, bytes}` is accepted for vector columns across `Batch.from_rows/2`,
 `Batch.from_columns/2`, explicit-schema row writes
 (`Connection.create_table/4`, `Table.add/3`, `Table.upsert/3`, `Table.merge/3`,
-and column backfills), and all vector queries (single, batch, multivector,
-hybrid, and Hamming). Schema-inferred `Connection.create_table/4` (without
-`:schema`) and `Table.update/3` literal updates expect numeric lists. The
+`Table.update/3` literal updates, and column backfills), and all vector queries
+(single, batch, multivector, hybrid, and Hamming). Schema-inferred
+`Connection.create_table/4` (without `:schema`) expects numeric lists. The
 explicit `{:binary, ...}` tag prevents UTF-8 strings from ever being
 misinterpreted as vector bytes. Non-finite IEEE-754 values (`NaN`, `Infinity`)
 and mismatched byte lengths return `{:error, %LanceDB.Error{kind: :invalid_data}}`.
@@ -214,9 +214,8 @@ rows = LanceDB.Query.stream(LanceDB.Query.new(target, :scan, filter: "id <= 100"
   LanceDB.Table.add(copy, LanceDB.Source.rows(rows, batch_size: 25), [])
 ```
 
-`Table.add/3` reads the source immediately and returns a `WriteResult`. It
-uses the stored schema. It uses the same producer loop as
-`Table.add(table, Source.rows(rows))`. The default is one commit. Use
+`Table.add/3` reads the source immediately and returns a `WriteResult` using the
+stored schema. The default is one commit. Use
 `commit: :batch` to keep confirmed earlier commits if a later batch fails.
 `Error.details` then includes inserted rows, confirmed commits, and the last
 confirmed version.
@@ -272,7 +271,9 @@ row count and the version returned by the operation. This also applies when
 no rows match.
 
 Literal values can be strings, binaries, integers, floats, booleans, `nil`,
-vectors, lists, struct maps, or `Calendar.ISO` date or date-time structs.
+numeric or packed `{:binary, bytes}` vectors, lists, struct maps, `LanceDB.JSON`
+values (including `LanceDB.JSON.null()`), or `Calendar.ISO` `Date`, `Time`, or
+`DateTime` structs.
 Timestamp literals use the [precision and timezone rules](schema.md#timestamps).
 The operation
 escapes strings as SQL literals. It checks literal types and vector
@@ -310,14 +311,14 @@ action explicitly. `Table.merge/3` disables every action by default.
 
 Enable at least one action:
 
-- `:when_matched_update_all`: `true` updates all matched rows. A SQL string
-updates only matches that meet the condition. Use `source.column` for incoming
+- `:when_matched_update_all`: `true` updates all matched rows. A SQL string or
+`LanceDB.Expr` updates only matches that meet the condition. Use `source.column` for incoming
 values and `target.column` for stored values. If the condition is false, the row
 stays unchanged. The row does not become an insert candidate.
 - `:when_not_matched_insert_all`: `true` inserts source rows with no target
 match.
 - `:when_not_matched_by_source_delete`: `true` deletes target rows absent from
-the source batch. A SQL string limits deletion. Use **unqualified target column
+the source batch. A SQL string or `LanceDB.Expr` limits deletion. Use **unqualified target column
 names**, such as `"tenant = 'a'"`.
 
 For example, synchronize the complete incoming snapshot for one tenant:
@@ -376,7 +377,7 @@ zero:
   LanceDB.Table.delete(table, "id < 100")
 ```
 
-File and row limits are positive uint32 values. Byte limits are targets, not
+`Table.delete/2` accepts either a SQL filter string or a `LanceDB.Expr`. File and row limits are positive uint32 values. Byte limits are targets, not
 absolute limits. Omitted controls keep SDK defaults. `mode: :overwrite`
 replaces rows through the existing handle with its stored schema. Adds,
 deletes, updates, upserts, and conditional merges share the same result
@@ -409,12 +410,12 @@ makes no changes and returns version `nil`. Empty overwrite clears rows.
 Use `commit: :once` for overwrite. This prevents later batches from
 overwriting earlier batches.
 
-To observe native progress from another process, pass `progress: {pid, tag}`
+To observe native progress from another local process, pass `progress: {pid, tag}`
 to `Table.add/3`. The recipient receives
-`{:lancedb_write_progress, tag, progress}`. Progress contains cumulative
-`output_rows`, `output_bytes`, `elapsed_ms`, nullable `total_rows`,
-`active_tasks`, `total_tasks`, and `done`. The tag can be any Elixir
-term, including a reference. Drain these messages regularly. `done` means
+`{:lancedb_write_progress, tag, progress}`, where `progress` is an atom-keyed
+map containing cumulative `:output_rows`, `:output_bytes`, `:elapsed_ms`,
+nullable `:total_rows`, `:active_tasks`, `:total_tasks`, and `:done`. The tag can be any Elixir
+term, including a reference. Drain these messages regularly. `:done` means
 processing ended, including failure.
 
 The API result determines whether a commit succeeded. Batch-mode counters
