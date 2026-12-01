@@ -70,4 +70,23 @@ defmodule LanceDB.JobTest do
         assert {:ok, "cancelled"} = Job.status(job)
     end
   end
+
+  test("exited job waiters release cleanly while the shared job finishes", %{table: table}) do
+    assert {:ok, %Job{} = job} = Index.create_async(table, :id, type: :btree, name: "waiter_exit")
+    parent = self()
+
+    {pid, ref} =
+      spawn_monitor(fn ->
+        send(parent, :waiting)
+        Job.wait(job)
+      end)
+
+    assert_receive :waiting
+    Process.exit(pid, :kill)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
+
+    assert {:ok, :created} = Job.wait(job, timeout_ms: 10_000)
+    assert {:ok, "finished"} = Job.status(job)
+    assert {:ok, [%LanceDB.Index.Description{name: "waiter_exit"}]} = Index.list(table)
+  end
 end
