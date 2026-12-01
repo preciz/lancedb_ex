@@ -2,8 +2,7 @@
 use crate::error::Failure;
 use crate::resources::{ConnectionResource, TableResource};
 use crate::table_open::OpenOptions;
-use lance::dataset::transaction::{Operation, Transaction};
-use lance::dataset::{CommitBuilder, WriteDestination};
+use lance::dataset::refs::Ref;
 use rustler::{Atom, Env, ResourceArc, Term};
 use std::sync::Arc;
 
@@ -39,53 +38,25 @@ async fn execute(
         return Err("Cannot specify both source_version and source_tag".into());
     }
     // LanceDB 0.42.1's clone builder drops storage options when reopening the
-    // committed clone, and Lance 15's Dataset::shallow_clone forces the
-    // source dataset's ObjectStore onto the destination commit. Commit with
-    // source_store so CommitBuilder resolves the destination store from
-    // target_uri, then reopen through the connection's ordinary open builder
-    // so endpoints, credentials and sessions survive.
+    // committed clone. Delegate the shallow clone itself to Lance 15's
+    // Dataset::shallow_clone, then reopen through the connection's ordinary
+    // open builder so endpoints, credentials and sessions survive.
     let source = OpenOptions::at(source_uri).open(conn, name).await?;
     let wrapper = source
         .dataset()
         .ok_or("Cloning requires an embedded table")?;
-    let dataset = wrapper.get().await.map_err(Failure::from_error)?;
-    let (ref_name, ref_version) = match (version, tag) {
-        (Some(version), None) => (dataset.manifest().branch.clone(), version),
-        (None, Some(tag)) => {
-            let contents = dataset
-                .tags()
-                .get(&tag)
-                .await
-                .map_err(Failure::from_error)?;
-            (contents.branch, contents.version)
-        }
-        (None, None) => (dataset.manifest().branch.clone(), dataset.version_id()),
+    let mut dataset = (*wrapper.get().await.map_err(Failure::from_error)?).clone();
+    let version_ref = match (version, tag) {
+        (Some(version), None) => Ref::Version(dataset.manifest().branch.clone(), Some(version)),
+        (None, Some(tag)) => Ref::Tag(tag),
+        (None, None) => Ref::Version(
+            dataset.manifest().branch.clone(),
+            Some(dataset.version_id()),
+        ),
         (Some(_), Some(_)) => unreachable!(),
     };
-    let source_location = dataset
-        .branch_location()
-        .find_branch(ref_name.as_deref())
-        .map_err(Failure::from_error)?;
-    let source_store = dataset
-        .object_store(None)
-        .await
-        .map_err(Failure::from_error)?;
-    let transaction = Transaction::new(
-        ref_version,
-        Operation::Clone {
-            is_shallow: true,
-            ref_name,
-            ref_version,
-            ref_path: source_location.uri,
-            branch_name: None,
-        },
-        None,
-    );
-    CommitBuilder::new(WriteDestination::Uri(&target_uri))
-        .with_store_params(dataset.store_params().cloned().unwrap_or_default())
-        .with_source_store(source_store)
-        .with_session(dataset.session())
-        .execute(transaction)
+    dataset
+        .shallow_clone(&target_uri, version_ref, None)
         .await
         .map_err(Failure::write_error)?;
     OpenOptions::default()
