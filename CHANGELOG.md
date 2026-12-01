@@ -1,8 +1,6 @@
 # Changelog
 
-## Unreleased
-
-*Pending a new precompiled native build before release.*
+## 0.8.0
 
 ### Added
 

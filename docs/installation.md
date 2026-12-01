@@ -36,7 +36,7 @@ Add the package to `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:lancedb_ex, "~> 0.7.0"}
+    {:lancedb_ex, "~> 0.8.0"}
   ]
 end
 ```
@@ -52,8 +52,8 @@ A URL override is not necessary. Database operations need no supervision tree
 entry.
 The Hex package and OTP application use the name `lancedb_ex`.
 [native-build.exs](https://github.com/preciz/lancedb_ex/blob/main/native-build.exs) records the native build ID, exact source revision, and
-default artifact URL. The Elixir package version on `main` is `0.7.0`
-(unreleased changes), pinning SDK `0.42.1` (Lance `15.0.0`). These versions do not identify the
+default artifact URL. The Elixir package version is `0.8.0`, pinning SDK
+`0.42.1` (Lance `15.0.0`). These versions do not identify the
 wrapper binary. Each native build has the SemVer version
 `0.0.0+<full-source-revision>`.
 
@@ -65,16 +65,16 @@ release.
 ### Current native build
 
 The selected native build is
-[`0.0.0+961aaec29d07f1d519dd029ab16995aac8708249`](https://github.com/preciz/lancedb_ex/releases/tag/native-961aaec29d07f1d519dd029ab16995aac8708249).
+[`0.0.0+e285d8e1a478dc5b1e45e398c21df89493706ec8`](https://github.com/preciz/lancedb_ex/releases/tag/native-e285d8e1a478dc5b1e45e398c21df89493706ec8).
 Its exact source revision is
-[`961aaec29d07f1d519dd029ab16995aac8708249`](https://github.com/preciz/lancedb_ex/commit/961aaec29d07f1d519dd029ab16995aac8708249).
-It uses SDK `0.41.0` (Lance `14.0.2`) and NIF ABI `2.15`.
+[`e285d8e1a478dc5b1e45e398c21df89493706ec8`](https://github.com/preciz/lancedb_ex/commit/e285d8e1a478dc5b1e45e398c21df89493706ec8).
+It uses SDK `0.42.1` (Lance `15.0.0`) and NIF ABI `2.15`.
 The binaries include Rustls `0.23.46` and ChaCha20 `0.10.2`.
 
 All three targets passed their Rust and Elixir tests, including direct
 Arrow-BEAM codecs, columnar batches, packed binary vectors, scalar indexes,
-scoring controls, and list-element FTS. The
-[publication workflow](https://github.com/preciz/lancedb_ex/actions/runs/46380269108)
+scoring controls, `History.refresh/1`, and list-element FTS. The
+[publication workflow](https://github.com/preciz/lancedb_ex/actions/runs/46639199108)
 also checked fresh consumers on all three targets. Each consumer downloaded the
 archive from the public default URL, checked its checksum, loaded the NIF,
 and completed a write and query without Rust or credentials. The checks also
@@ -86,7 +86,7 @@ target.
 To use the released source with its verified archives, pin the Git dependency:
 
 ```elixir
-{:lancedb_ex, github: "preciz/lancedb_ex", tag: "v0.7.0"}
+{:lancedb_ex, github: "preciz/lancedb_ex", tag: "v0.8.0"}
 ```
 
 Then run `mix deps.get` and `mix compile`. This installation uses the
